@@ -69,7 +69,9 @@ def test_app_refuses_to_start_without_admin_password(app_env, tmp_path):
     env["SECRET_KEY"] = "test-secret-key-0123456789abcdef"
     env["UPLOAD_DIR"] = str(dst / "uploads")
     env["PYTHONPATH"] = str(dst)
-    proc = subprocess.run([sys.executable, "-c", "import app"], cwd=dst,
+    proc = subprocess.run(
+        [sys.executable, "-c", "from app import create_app; create_app()"],
+        cwd=dst,
                           env=env, capture_output=True, text=True,
                           timeout=60)
     assert proc.returncode != 0

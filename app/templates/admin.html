@@ -1,17 +1,21 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Page</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles/admin_styles.css') }}">
-</head>
-<body>
-    <div class="container">
-        <h1>Welcome to the Admin Page</h1>
-        <h2>Scan this QR code to access the upload page</h2>
-        <img src="{{ qr_code }}" alt="QR Code to Upload Page">
-        <p>URL: <a href="{{ url }}" target="_blank" rel="noopener">{{ url }}</a></p>
-    </div>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}Admin Page{% endblock %}
+{% block content %}
+<section class="card narrow center">
+    <h1>Welcome to the Admin Page</h1>
+    <h2>Scan this QR code to access the upload page</h2>
+    <img class="qr" src="{{ qr_code }}" alt="QR Code to Upload Page">
+    <p>URL: <a href="{{ url }}" target="_blank" rel="noopener">{{ url }}</a></p>
+    <h2>Trust this certificate</h2>
+    {% if fingerprint %}
+    <p class="hint">This server uses a self-signed certificate. On a new
+       device, compare the browser warning's SHA-256 fingerprint with
+       this value before accepting it:</p>
+    <p class="fingerprint">{{ fingerprint }}</p>
+    {% else %}
+    <p class="hint">Certificate fingerprint is not available yet; it is
+       printed in the server logs at startup.</p>
+    {% endif %}
+    <p class="hint"><a href="{{ url_for('list_files_page') }}">Browse backed-up files</a></p>
+</section>
+{% endblock %}

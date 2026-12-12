@@ -17,8 +17,8 @@ original suite:
 - Every POST needs a CSRF token (M1): login/upload fixtures fetch one
   from the form like a browser would; upload(..., csrf=False) omits it
   for the CSRF rejection test.
-- Server-side session/lockout state is cleared between component
-  tests (tests/component/conftest.py) for isolation.
+- Server-side session/lockout/index state lives in SQLite and is
+  cleared between component tests (tests/component/conftest.py).
 """
 import io
 import os
@@ -66,26 +66,45 @@ def app_env(tmp_path_factory):
     os.environ["HOST_IP"] = HOST_IP
     os.environ["ADMIN_PASSWORD"] = TEST_PASSWORD
     os.environ["SECRET_KEY"] = TEST_SECRET
+    os.environ["UPLOAD_DIR"] = str(uploads)
+    os.environ["UPLOAD_LOG"] = str(tmpapp / "upload_log.log")
+    os.environ["STATE_DB"] = str(tmpapp / "state.sqlite3")
+    os.environ["CHUNK_DIR"] = str(tmpapp / "chunk-uploads")
     sys.path.insert(0, str(tmpapp))
     old_cwd = os.getcwd()
     os.chdir(tmpapp)
 
     import settings  # from the temp copy
-    settings.path_to_upload = str(uploads)  # before utils/app import it
+    settings.path_to_upload = str(uploads)
 
     import app as app_module  # app/app.py from the temp copy
+    import auth as auth_module
+    import files as files_module
+    import routes as routes_module
+    import state as state_module
+    import uploads as uploads_module
     import utils as utils_module
 
-    app_module.app.config["PROPAGATE_EXCEPTIONS"] = False
+    flask_app = app_module.create_app()
+    flask_app.config["PROPAGATE_EXCEPTIONS"] = False
 
     env = {
         "module": app_module,
-        "flask_app": app_module.app,
+        "flask_app": flask_app,
+        "auth": auth_module,
+        "files_module": files_module,
+        "routes": routes_module,
+        "state": state_module,
+        "uploads_module": uploads_module,
         "utils": utils_module,
         "settings": settings,
+        "store": flask_app.extensions["state_store"],
+        "config": flask_app.extensions["app_config"],
         "tmpapp": tmpapp,
         "uploads": uploads,
         "log": tmpapp / "upload_log.log",
+        "state_db": tmpapp / "state.sqlite3",
+        "chunk_dir": tmpapp / "chunk-uploads",
         "repo_root": REPO_ROOT,
     }
     yield env

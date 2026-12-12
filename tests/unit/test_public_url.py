@@ -1,13 +1,9 @@
-"""Unit: QR public URL building (app._public_url, M7)."""
+"""Unit: QR public URL building (auth.public_url, M7)."""
 import pytest
 
 
 def public_url(app_mod, monkeypatch, host_ip, app_port, request_host):
-    monkeypatch.setattr(app_mod, "HOST_IP", host_ip)
-    monkeypatch.setattr(app_mod.settings, "APP_PORT", app_port)
-    with app_mod.app.test_request_context(
-            "/admin", headers={"Host": request_host}):
-        return app_mod._public_url()
+    return app_mod["auth"].public_url(host_ip, app_port, request_host)
 
 
 @pytest.mark.parametrize("host_ip,port,expected", [

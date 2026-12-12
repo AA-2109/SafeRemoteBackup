@@ -1,8 +1,8 @@
 """Component layer: Flask test client against the real app.
 
-State isolation between tests (moved here from the original
-tests/conftest.py so unit/e2e tests do not pay for it): wipe the
-upload tree and log, clear server-side session/lockout state.
+State isolation between tests: wipe the upload tree, log rotations,
+chunk assemblies, and every SQLite state table (sessions, lockouts,
+file index, chunk uploads).
 """
 import shutil
 
@@ -14,8 +14,12 @@ def clean_state(app_env):
     uploads = app_env["uploads"]
     shutil.rmtree(uploads, ignore_errors=True)
     uploads.mkdir(parents=True, exist_ok=True)
-    app_env["log"].unlink(missing_ok=True)
-    module = app_env["module"]
-    for attr in ("_sessions", "_login_failures", "_locked_until"):
-        getattr(module, attr, {}).clear()
+    for suffix in ("", ".1", ".2", ".3", ".lock"):
+        (app_env["tmpapp"] / f"upload_log.log{suffix}").unlink(
+            missing_ok=True)
+    shutil.rmtree(app_env["chunk_dir"], ignore_errors=True)
+    app_env["chunk_dir"].mkdir(parents=True, exist_ok=True)
+    app_env["store"].clear_all()
+    app_env["utils"].create_folders(
+        app_env["config"].folders.keys(), str(uploads))
     yield

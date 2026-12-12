@@ -7,7 +7,9 @@ Excluded from the default run (pytest.ini); run explicitly:
 Each test gets a fresh server on an ephemeral port so lockout/session
 state cannot leak between journeys.
 """
+import contextlib
 import http.cookiejar
+import json
 import os
 import re
 import shutil
@@ -71,6 +73,35 @@ class Browser:
              "csrf_token": self.csrf("/login")}).encode()
         return self.request("POST", "/login", data=data)
 
+    def post_json(self, path, payload):
+        return self.request(
+            "POST", path, data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json",
+                     "X-CSRF-Token": self.csrf("/")})
+
+    def post_bytes(self, path, content):
+        return self.request(
+            "POST", path, data=content,
+            headers={"Content-Type": "application/octet-stream",
+                     "X-CSRF-Token": self.csrf("/")})
+
+    def chunked_upload(self, filename, content):
+        status, body, _ = self.post_json(
+            "/upload/chunked/init",
+            {"filename": filename, "size": len(content)})
+        assert status == 201, body
+        init = json.loads(body)
+        for index in range(init["total_chunks"]):
+            start = index * init["chunk_size"]
+            chunk = content[start:start + init["chunk_size"]]
+            status, body, _ = self.post_bytes(
+                f"/upload/chunked/{init['upload_id']}/chunk/{index}", chunk)
+            assert status == 200, body
+        status, body, _ = self.post_bytes(
+            f"/upload/chunked/{init['upload_id']}/complete", b"")
+        assert status == 200, body
+        return json.loads(body)
+
     def upload(self, filename, content):
         boundary = "----srb" + uuid.uuid4().hex
         token = self.csrf("/")
@@ -88,20 +119,25 @@ class Browser:
                      f"multipart/form-data; boundary={boundary}"})
 
 
-@pytest.fixture()
-def server(tmp_path):
-    """Fresh app copy + real starting_script.sh on an ephemeral port."""
+@contextlib.contextmanager
+def running_server(tmp_path, port=None):
+    """Real starting_script.sh server over tmp dirs (restartable)."""
     app_dir = tmp_path / "app"
-    shutil.copytree(APP_SRC, app_dir,
-                    ignore=shutil.ignore_patterns("__pycache__"))
+    if not app_dir.exists():
+        shutil.copytree(APP_SRC, app_dir,
+                        ignore=shutil.ignore_patterns("__pycache__"))
     uploads = tmp_path / "uploads"
-    port = _free_port()
+    port = port or _free_port()
     env = dict(os.environ)
     env.update({
         "PATH": f"{Path(sys.executable).parent}:{env['PATH']}",
         "ADMIN_PASSWORD": TEST_PASSWORD,
         "SECRET_KEY": TEST_SECRET,
         "UPLOAD_DIR": str(uploads),
+        "UPLOAD_LOG": str(tmp_path / "upload_log.log"),
+        "STATE_DB": str(tmp_path / "state.sqlite3"),
+        "CHUNK_DIR": str(tmp_path / "chunk-uploads"),
+        "CHUNK_SIZE_MB": "1",
         "HOST_IP": "127.0.0.1",
         "CONTAINER_PORT": str(port),
         "APP_PORT": str(port),
@@ -128,7 +164,8 @@ def server(tmp_path):
         else:
             raise RuntimeError("server did not start within 60s")
         yield {"base_url": base_url, "uploads": uploads,
-               "browser": Browser(base_url), "port": port}
+               "browser": Browser(base_url), "port": port,
+               "tmp_path": tmp_path}
     finally:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
@@ -138,6 +175,13 @@ def server(tmp_path):
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+
+
+@pytest.fixture()
+def server(tmp_path):
+    """Fresh app copy + real starting_script.sh on an ephemeral port."""
+    with running_server(tmp_path) as running:
+        yield running
 
 
 def test_full_journey_login_upload_logout(server):
@@ -175,6 +219,12 @@ def test_uploaded_file_not_downloadable(server):
     browser = server["browser"]
     browser.login()
     browser.upload("secret.txt", b"top-secret-backup")
+    # The authenticated download route works and forces attachment...
+    status, body, headers = browser.get(
+        "/files/download/documents/secret.txt")
+    assert status == 200 and body == b"top-secret-backup"
+    assert "attachment" in headers["Content-Disposition"]
+    # ...but static/anonymous-style paths still expose nothing.
     assert (server["uploads"] / "documents" / "secret.txt").is_file()
     for path in ("/static/uploads/documents/secret.txt",
                  "/static/documents/secret.txt",
@@ -230,21 +280,67 @@ def test_collision_versioning_over_http(server):
 
 
 def test_oversize_upload_rejected_over_http(server):
-    # The 413 status itself is proven at component level. Over real
-    # gunicorn/HTTPS the server rejects without draining the 17 MiB
-    # body, so the client may see a closed connection (TLS EOF)
-    # instead of the 413 response -- either way the upload must not
-    # be saved and the server must stay up. (UX wart worth fixing
-    # server-side one day: browsers show a network error, not the
-    # friendly 413 page.)
+    # Chunked init validates the declared size up front, so an
+    # oversize file gets a clean JSON 413 instead of the old
+    # connection-close wart -- and nothing is stored.
     browser = server["browser"]
     browser.login()
-    try:
-        status, _body, _ = browser.upload(
-            "big.bin", b"A" * (17 * 1024 * 1024))
-        assert status == 413
-    except urllib.error.URLError:
-        pass  # connection closed by the rejecting server
+    status, body, _ = browser.post_json(
+        "/upload/chunked/init",
+        {"filename": "big.bin", "size": 2 * 1024 * 1024 * 1024})
+    assert status == 413
+    assert b"too large" in body.lower()
     assert not list(server["uploads"].rglob("big.bin"))
     status, body, _ = browser.get("/")
     assert status == 200 and b'name="files"' in body
+
+
+def test_chunked_upload_browse_download_delete(server):
+    browser = server["browser"]
+    browser.login()
+    content = os.urandom(2 * 1024 * 1024 + 12345)  # 3 chunks at 1 MiB
+    result = browser.chunked_upload("movie.mp4", content)
+    assert result["status"] == "stored"
+    assert result["rel_path"] == "videos/movie.mp4"
+    assert (server["uploads"] / "videos" / "movie.mp4").read_bytes() == content
+    status, body, _ = browser.get("/files?category=videos")
+    assert status == 200 and b"movie.mp4" in body
+    status, body, headers = browser.get("/files/download/videos/movie.mp4")
+    assert status == 200 and body == content
+    assert "attachment" in headers["Content-Disposition"]
+    data = urllib.parse.urlencode(
+        {"csrf_token": browser.csrf("/files"),
+         "rel_path": "videos/movie.mp4"}).encode()
+    status, _body, _ = browser.request("POST", "/files/delete", data=data)
+    assert status == 200
+    assert not (server["uploads"] / "videos" / "movie.mp4").exists()
+    status, _body, _ = browser.get("/files/download/videos/movie.mp4")
+    assert status == 404
+
+
+def test_dedup_second_upload_over_http(server):
+    browser = server["browser"]
+    browser.login()
+    first = browser.chunked_upload("a.txt", b"same-bytes")
+    second = browser.chunked_upload("b.txt", b"same-bytes")
+    assert first["status"] == "stored"
+    assert second["status"] == "duplicate"
+    assert second["rel_path"] == "documents/a.txt"
+    docs = server["uploads"] / "documents"
+    assert [p.name for p in docs.iterdir()] == ["a.txt"]
+
+
+def test_session_survives_server_restart(tmp_path):
+    with running_server(tmp_path) as first:
+        browser = first["browser"]
+        browser.login()
+        browser.upload("keep.txt", b"persisted")
+        port = first["port"]
+    # Same dirs/DB/port, new process: the session cookie still works
+    # because sessions live in SQLite now.
+    with running_server(tmp_path, port=port) as second:
+        browser.base_url = second["base_url"]
+        status, body, _ = browser.get("/")
+        assert status == 200 and b'name="files"' in body
+        status, body, _ = browser.get("/files")
+        assert status == 200 and b"keep.txt" in body

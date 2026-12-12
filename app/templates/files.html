@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Backed-up Files{% endblock %}
+{% block content %}
+<section class="card wide">
+    <h1>Backed-up Files</h1>
+    <p class="hint">Total stored: {{ total_size_display }}.
+       Downloads are always attachments; deleting removes the file and
+       its dedup index entry, so it can be uploaded again.</p>
+    <div class="category-grid">
+        <a class="category {% if not selected_category %}selected{% endif %}"
+           href="{{ url_for('list_files_page') }}">
+            <strong>All files</strong>
+            <span>{{ categories | sum(attribute='count') }} files</span>
+            <span>{{ total_size_display }}</span>
+        </a>
+        {% for category in categories %}
+        <a class="category {% if selected_category == category.name %}selected{% endif %}"
+           href="{{ url_for('list_files_page', category=category.name) }}">
+            <strong>{{ category.name }}</strong>
+            <span>{{ category.count }} files</span>
+            <span>{{ category.size_display }}</span>
+        </a>
+        {% endfor %}
+    </div>
+    {% if files %}
+    <div class="table-wrap">
+    <table>
+        <thead><tr><th>Name</th><th>Category</th><th>Size</th>
+        <th>Uploaded</th><th>Actions</th></tr></thead>
+        <tbody>
+        {% for file in files %}
+            <tr>
+                <td class="filename">{{ file.name }}</td>
+                <td>{{ file.category }}</td>
+                <td>{{ file.size_display }}</td>
+                <td>{{ file.uploaded_display }}</td>
+                <td class="actions">
+                    <a href="{{ url_for('download_file', rel_path=file.rel_path) }}">Download</a>
+                    <form action="{{ url_for('delete_file') }}" method="post"
+                          data-confirm="Delete this file?">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <input type="hidden" name="rel_path" value="{{ file.rel_path }}">
+                        <button type="submit" class="danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <p>No files here yet. <a href="{{ url_for('index') }}">Upload some</a>.</p>
+    {% endif %}
+</section>
+{% endblock %}

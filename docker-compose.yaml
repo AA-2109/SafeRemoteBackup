@@ -13,7 +13,11 @@ services:
       - HOST_IP=${HOST_IP:-127.0.0.1}
       - APP_PORT=${APP_PORT:-5000}
       - CONTAINER_PORT=${CONTAINER_PORT:-5000}
-      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-16}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-1024}
+      - STATE_DB=/data/state.sqlite3
+      - CHUNK_DIR=/data/chunk-uploads
+      - GUNICORN_WORKERS=${GUNICORN_WORKERS:-2}
+      - GUNICORN_THREADS=${GUNICORN_THREADS:-4}
       - UPLOAD_QUOTA_MB=${UPLOAD_QUOTA_MB:-0}
     volumes:
       # Uploads, log and TLS cert persist here -- outside the web root.

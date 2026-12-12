@@ -1,8 +1,8 @@
 """Unit: app startup validation of secrets (C4/L4/M6).
 
-app.py validates ADMIN_PASSWORD / SECRET_KEY at import and refuses
-to start otherwise. Each case imports the app in a subprocess with a
-controlled environment (the module cannot be re-imported in-process).
+create_app() validates ADMIN_PASSWORD / SECRET_KEY and refuses to
+start otherwise; importing app.py itself is side-effect free. Each
+case builds the app in a subprocess with a controlled environment.
 """
 import os
 import shutil
@@ -25,7 +25,9 @@ def import_app(tmp_path, env_overrides):
     env = {"PATH": os.environ["PATH"], "PYTHONPATH": str(dst),
            "UPLOAD_DIR": str(dst / "uploads")}
     env.update({k: v for k, v in env_overrides.items() if v is not None})
-    return subprocess.run([sys.executable, "-c", "import app"], cwd=dst,
+    return subprocess.run(
+        [sys.executable, "-c", "from app import create_app; create_app()"],
+        cwd=dst,
                           env=env, capture_output=True, text=True,
                           timeout=60)
 

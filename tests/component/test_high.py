@@ -20,13 +20,21 @@ def test_admin_requires_login(client):
 # --- H2: no upload size limit --------------------------------------------
 
 def test_upload_size_limit_enforced(client, login, upload, app_env):
+    # Default per-file cap is 1 GiB now (chunked uploads); pin a small
+    # cap here to prove MAX_CONTENT_LENGTH still rejects oversize
+    # simple uploads with a clean 413.
     login(client)
-    big = b"A" * (20 * 1024 * 1024)  # 20 MiB single file
-    resp = upload(client, [("big.bin", big)])
-    limit = app_env["flask_app"].config.get("MAX_CONTENT_LENGTH")
+    config = app_env["flask_app"].config
+    original = config["MAX_CONTENT_LENGTH"]
+    config["MAX_CONTENT_LENGTH"] = 1024 * 1024
+    try:
+        big = b"A" * (2 * 1024 * 1024)
+        resp = upload(client, [("big.bin", big)])
+    finally:
+        config["MAX_CONTENT_LENGTH"] = original
     assert resp.status_code == 413, (
-        f"20 MiB upload accepted (HTTP {resp.status_code}); "
-        f"MAX_CONTENT_LENGTH={limit!r} (no size limit)")
+        f"oversize upload accepted (HTTP {resp.status_code}); "
+        f"MAX_CONTENT_LENGTH={original!r}")
 
 
 # --- H3: session timeout / logout invalidation / cookie flags ------------

@@ -20,7 +20,7 @@ def test_defaults():
     assert s.HOST_IP is None
     assert s.APP_PORT == 5000
     assert s.CONTAINER_PORT == 5000
-    assert s.MAX_UPLOAD_BYTES == 16 * 1024 * 1024
+    assert s.MAX_UPLOAD_BYTES == 1024 * 1024 * 1024
     assert s.MAX_UPLOAD_FILES == 20
     assert s.UPLOAD_QUOTA_BYTES == 0  # quota off by default
     assert s.hash_algo == "sha256"
@@ -48,7 +48,8 @@ def test_upload_dir_default_is_next_to_app():
     assert s.path_to_upload.endswith(os.path.join("app", "uploads"))
 
 
-def test_log_path_defaults_next_to_upload_tree():
+def test_log_path_defaults_next_to_upload_tree(monkeypatch):
+    monkeypatch.delenv("UPLOAD_LOG", raising=False)
     s = load_settings(env(UPLOAD_DIR="/data/uploads"))
     assert s.get_log_path() == "/data/upload_log.log"
 

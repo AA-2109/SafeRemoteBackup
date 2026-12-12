@@ -11,3 +11,9 @@ app/uploads
 app/__pycache__
 **/__pycache__
 upload_log.log
+state.sqlite3
+state.sqlite3-wal
+state.sqlite3-shm
+chunk-uploads/
+app/state.sqlite3
+app/chunk-uploads

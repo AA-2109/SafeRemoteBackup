@@ -1,21 +1,20 @@
-"""Unit: server-side session validity (app._is_authenticated, H3)
+"""Unit: SQLite-backed session validity (auth.is_authenticated, H3)
 and lockout/session constants. Time is mocked via fake_time."""
-import pytest
 from flask import session
 
 
 def authenticate(app_mod, fake_time, sid="sid-1"):
-    app_mod._sessions[sid] = fake_time.now
+    app_mod["store"].create_session(sid, fake_time.now)
     return sid
 
 
 def check(app_mod, sid="sid-1", authenticated=True):
-    with app_mod.app.test_request_context("/"):
+    with app_mod["flask_app"].test_request_context("/"):
         if sid is not None:
             session["sid"] = sid
         if authenticated is not None:
             session["authenticated"] = authenticated
-        return app_mod._is_authenticated()
+        return app_mod["auth"].is_authenticated(app_mod["store"])
 
 
 def test_valid_session_authenticates(app_mod, fake_time):
@@ -42,7 +41,8 @@ def test_session_expires_after_30_minutes_idle(app_mod, fake_time):
     authenticate(app_mod, fake_time)
     fake_time.advance(30 * 60 + 1)
     assert check(app_mod) is False
-    assert "sid-1" not in app_mod._sessions  # evicted, not just rejected
+    # Evicted from SQLite, not just rejected.
+    assert app_mod["store"].session_last_seen("sid-1") is None
 
 
 def test_session_valid_at_exactly_30_minutes(app_mod, fake_time):
@@ -71,6 +71,7 @@ def test_sessions_are_independent(app_mod, fake_time):
 
 
 def test_security_constants(app_mod):
-    assert app_mod.MAX_LOGIN_ATTEMPTS == 5
-    assert app_mod.LOCKOUT_SECONDS == 15 * 60
-    assert app_mod.SESSION_TIMEOUT_SECONDS == 30 * 60
+    auth = app_mod["auth"]
+    assert auth.MAX_LOGIN_ATTEMPTS == 5
+    assert auth.LOCKOUT_SECONDS == 15 * 60
+    assert auth.SESSION_TIMEOUT_SECONDS == 30 * 60

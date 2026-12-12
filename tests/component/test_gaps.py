@@ -23,7 +23,8 @@ class FakeTime:
 @pytest.fixture()
 def fake_time(app_env, monkeypatch):
     fake = FakeTime()
-    monkeypatch.setattr(app_env["module"], "time", fake)
+    monkeypatch.setattr(app_env["auth"], "time", fake)
+    monkeypatch.setattr(app_env["routes"], "time", fake)
     return fake
 
 
@@ -38,7 +39,7 @@ def wrong_login(client, ip=None):
 
 def test_upload_exactly_max_files_ok(client, login, upload, app_env):
     login(client)
-    files = [(f"f{i}.txt", b"x") for i in range(20)]
+    files = [(f"f{i}.txt", f"content-{i}".encode()) for i in range(20)]
     resp = upload(client, files)
     assert resp.status_code == 302
     assert len(uploaded_files(app_env["uploads"])) == 20
@@ -250,7 +251,7 @@ def test_method_not_allowed(client, login, method, path):
 
 
 def test_static_css_served_but_no_traversal(client):
-    assert client.get("/static/styles/login_styles.css").status_code == 200
+    assert client.get("/static/styles.css").status_code == 200
     for path in ("/static/../settings.py", "/static/%2e%2e/settings.py",
                  "/static/../app.py"):
         resp = client.get(path)

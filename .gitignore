@@ -11,3 +11,9 @@ __pycache__/
 .pytest_cache/
 .coverage
 .pytest-tmp/
+state.sqlite3
+state.sqlite3-wal
+state.sqlite3-shm
+chunk-uploads/
+app/state.sqlite3
+app/chunk-uploads

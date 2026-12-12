@@ -32,11 +32,12 @@ openssl x509 -in "$CERT_FILE" -noout -fingerprint -sha256
 
 echo "Starting SafeRemoteBackup..."
 # exec: gunicorn becomes PID 1 and receives docker stop signals.
-# One worker: session/lockout state is in memory.
+# Session/lockout/index state lives in SQLite, so multiple
+# workers are safe; count is env-tunable.
 exec gunicorn \
     --bind "0.0.0.0:${CONTAINER_PORT:-5000}" \
-    --workers 1 \
-    --threads 4 \
+    --workers "${GUNICORN_WORKERS:-2}" \
+    --threads "${GUNICORN_THREADS:-4}" \
     --timeout 120 \
     --certfile "$CERT_FILE" \
     --keyfile "$KEY_FILE" \

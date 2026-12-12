@@ -2,11 +2,21 @@
 
 A small self-hosted file-upload backup server: log in from any device,
 upload files, and they are sorted into folders by type on your server.
+Browse, download, and delete them again from the same UI.
 
 - TLS encryption with a persistent self-signed certificate
 - Login with bcrypt-hashed password, server-side brute-force lockout
 - Uploads sorted into folders by extension (case-insensitive)
-- QR code on the admin page for opening the upload page on a phone
+- Chunked browser uploads with drag-and-drop and per-file progress
+  (files up to 1 GiB by default); a plain form upload still works
+  without JavaScript
+- SHA-256 deduplication: identical content is stored once and
+  reported as "already backed up"
+- Browse/download/delete UI; downloads are always attachments
+- QR code on the admin page for opening the upload page on a phone,
+  with the certificate fingerprint for trusting it on new devices
+- Sessions, lockouts, and the file index live in SQLite, so restarts
+  do not log you out and gunicorn can run multiple workers
 - Sessions expire after 30 minutes of inactivity; logout really
   invalidates the session
 
@@ -48,10 +58,17 @@ upload files, and they are sorted into folders by type on your server.
    with `ADMIN_PASSWORD`.
 
 Uploads land in `$UPLOAD_DIR/uploads/<folder>/`, the upload log in
-`$UPLOAD_DIR/upload_log.log`, and the TLS certificate in
+`$UPLOAD_DIR/upload_log.log` (rotated at 5 MiB, 3 backups kept), the
+SQLite state database (sessions, lockouts, dedup index) in
+`$UPLOAD_DIR/state.sqlite3`, in-progress chunk assemblies in
+`$UPLOAD_DIR/chunk-uploads/`, and the TLS certificate in
 `$UPLOAD_DIR/certs/`. To use your own certificate, put `cert.pem` and
 `key.pem` in `$UPLOAD_DIR/certs/` before starting; an existing
 certificate is never overwritten.
+
+> **Upgrading:** existing upload trees are indexed automatically on
+> first start (hashed into the dedup index), so deduplication and
+> the files page cover backups made before this version.
 
 > **Upgrading from an older version:** uploads used to live directly
 > in the mounted folder (and were web-accessible). Move your existing
@@ -69,26 +86,42 @@ All configuration is via environment variables:
 | `APP_PORT` | `5000` | Public port in the QR code / browser URL |
 | `CONTAINER_PORT` | `5000` | Port the server binds inside the container |
 | `UPLOAD_DIR` | `/mnt/share/uploads` (compose) | Host folder mounted at `/data` |
-| `MAX_UPLOAD_MB` | `16` | Max size of one upload request (MiB) |
-| `MAX_UPLOAD_FILES` | `20` | Max files per upload request |
-| `UPLOAD_QUOTA_MB` | `0` (off) | Max total size of the upload tree (MiB) |
+| `MAX_UPLOAD_MB` | `1024` | Max size of one file (MiB); chunked in the browser |
+| `MAX_UPLOAD_FILES` | `20` | Max files per simple-form upload request |
+| `UPLOAD_QUOTA_MB` | `0` (off) | Max total indexed backup size (MiB) |
+| `STATE_DB` | `$UPLOAD_DIR/state.sqlite3` (compose) | SQLite state/index database |
+| `CHUNK_DIR` | `$UPLOAD_DIR/chunk-uploads` (compose) | In-progress chunk assemblies |
+| `CHUNK_SIZE_MB` | `4` | Browser upload chunk size (MiB) |
+| `CHUNK_TTL_HOURS` | `24` | Abandoned chunk assemblies are swept after this |
+| `GUNICORN_WORKERS` | `2` | Gunicorn workers (SQLite state makes >1 safe) |
+| `GUNICORN_THREADS` | `4` | Threads per worker |
+| `LOG_MAX_MB` / `LOG_BACKUPS` | `5` / `3` | Upload-log rotation |
 
 Folder routing by extension is defined in `app/settings.py`
 (`folders_dict`); unknown types go to `unknown_format_files`.
 
 ## Usage
 
-- **Upload page** (`/`): pick files and upload. Files are sorted by
-  extension; uploading a name that already exists keeps both copies
-  (the new one gets a `_1`, `_2`, … suffix) — nothing is overwritten.
+- **Upload page** (`/`): drag & drop or pick files; each uploads in
+  chunks with a progress bar. Files are sorted by extension;
+  identical content is deduplicated ("already backed up"), and a
+  name collision with different content keeps both copies (the new
+  one gets a `_1`, `_2`, … suffix) — nothing is overwritten.
+- **Files page** (`/files`, login required): category counts/sizes,
+  file list with sizes and upload dates, download (always as an
+  attachment), and delete. Deleting also removes the dedup index
+  entry, so the same content can be uploaded again afterwards.
 - **Admin page** (`/admin`, login required): QR code encoding the
-  upload page URL (`https://<HOST_IP>:<APP_PORT>/`) for your phone.
+  upload page URL (`https://<HOST_IP>:<APP_PORT>/`) for your phone,
+  plus the certificate SHA-256 fingerprint to verify on new devices.
 - **Logout** invalidates the session on the server immediately.
 
 ## Security notes
 
 - Every page except `/login` requires authentication; uploads are
-  stored outside the web root and are not downloadable over HTTP.
+  stored outside the web root and are only downloadable through the
+  authenticated files page, always as attachments (uploaded HTML
+  never renders inline).
 - After **5 failed login attempts** from one IP, login is locked for
   **15 minutes** (tracked on the server — dropping cookies does not
   reset it).
@@ -97,8 +130,7 @@ Folder routing by extension is defined in `app/settings.py`
 - TLS 1.2+ with ECDHE ciphers via gunicorn; the container runs as a
   non-root user with a read-only root filesystem and no capabilities.
 - This is a single-user home server, not a multi-tenant service:
-  anyone with the password has full upload access, and there is no
-  download UI — retrieve backups from the upload folder directly.
+  anyone with the password has full upload/download/delete access.
 
 ## Development
 

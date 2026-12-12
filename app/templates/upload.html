@@ -1,24 +1,20 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Upload Files</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles/upload_styles.css') }}">
-</head>
-
-<body>
+{% extends "base.html" %}
+{% block title %}Upload Files{% endblock %}
+{% block content %}
+<section class="card">
     <h1>Upload Files</h1>
-    {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for category, message in messages %}
-            <p class="flash {{ category }}">{{ message }}</p>
-        {% endfor %}
-    {% endwith %}
+    <p class="hint">Files are sorted by type and deduplicated by content.
+       Large files upload in chunks with progress; identical content is
+       reported as already backed up instead of stored twice.</p>
     {% if uploaded %}
         <p>Uploaded:</p>
+        <ul>{% for name in uploaded %}<li>{{ name }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if duplicates %}
+        <p>Already backed up:</p>
         <ul>
-        {% for name in uploaded %}
-            <li>{{ name }}</li>
+        {% for name, rel_path in duplicates %}
+            <li>{{ name }} (stored as {{ rel_path }})</li>
         {% endfor %}
         </ul>
     {% endif %}
@@ -30,21 +26,23 @@
         {% endfor %}
         </ul>
     {% endif %}
-    <div>
-        <form action="/upload" method="post" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <label for="file-upload" class="custom-file-upload">
-                Choose Files
-            </label>
+    <form id="upload-form" action="/upload" method="post"
+          enctype="multipart/form-data"
+          data-csrf-token="{{ csrf_token }}"
+          data-chunk-size="{{ chunk_size }}"
+          data-max-upload-bytes="{{ max_upload_bytes }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div id="drop-zone" class="drop-zone" tabindex="0">
+            <p>Drag &amp; drop files here, or</p>
+            <label for="file-upload" class="custom-file-upload">Choose Files</label>
             <input type="file" id="file-upload" name="files" multiple required>
-            <button type="submit">Upload</button>
-        </form>
-    </div>
-    <div>
-        <form action="/logout" method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button type="submit">Logout</button>
-        </form>
-    </div>
-</body>
-</html>
+        </div>
+        <ul id="upload-queue" class="upload-queue" aria-live="polite"></ul>
+        <button type="submit" id="upload-button">Upload</button>
+    </form>
+    <p class="hint"><a href="{{ url_for('list_files_page') }}">Browse backed-up files</a></p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='upload.js') }}" defer></script>
+{% endblock %}

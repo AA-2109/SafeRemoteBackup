@@ -1,20 +1,21 @@
-# Tests — testing pyramid (349 tests)
+# Tests — testing pyramid (427 tests)
 
 Originally a 54-test reproduction/regression suite for the 22-bug
 fix round (see `../BUGS.md` / `../REPORT.md`). Expanded 2026-12-12
-into a full testing pyramid:
+into a full testing pyramid, then extended for the browse/dedup/
+chunked-upload/SQLite upgrade:
 
 ```
-            /\        e2e        8 tests  (2%)   real gunicorn + HTTPS
-           /  \       component 99 tests (28%)   Flask test client
-          /____\      unit      242 tests (69%)  pure logic, no HTTP
+            /\        e2e       11 tests  (3%)   real gunicorn + HTTPS
+           /  \       component 129 tests (30%)   Flask test client
+          /____\      unit      287 tests (67%)  pure logic, no HTTP
 ```
 
 | Layer | Tests | Duration | What it covers |
 |---|---|---|---|
-| `tests/unit/` | 242 | ~7 s | Extension routing (every configured extension, both cases, multi-part `tar.gz`/`tar.bz2`, unknown/dotfile/empty), filename sanitization, `utils` (folders/hash/log format), `settings` env parsing, startup secret validation (subprocess import), QR URL building, session validity + inactivity (mocked time), CSRF check, security headers, atomic no-overwrite saves, tree size |
-| `tests/component/` | 99 | ~56 s | The original 54 (controls, C1–C4, H1–H5, M1–M8, L1–L5, fix extras) plus 45 gap-fillers: quota accounting vs existing tree, count-limit boundary, collision sequence `_1/_2`, partial-batch 207 details, lockout expiry/sliding window/per-IP/reset-on-success (mocked time), session inactivity over HTTP, cookie flags, headers on error/redirect responses, 404/405, static traversal, admin QR PNG, per-category routing, 300-char filename |
-| `tests/e2e/` | 8 | ~30 s | Real deployment path: `starting_script.sh` (cert generation + gunicorn HTTPS) in a subprocess on an ephemeral port, driven by stdlib `urllib`. Journeys: login→upload→logout, brute-force lockout, uploaded file not downloadable, admin+QR, wrong password/CSRF, TLS security headers, collision versioning, oversize rejection |
+| `tests/unit/` | 287 | ~8 s | Extension routing, filename sanitization, `utils` (folders/hash/log format + rotation), `settings` env parsing + `AppConfig` overrides, startup secret validation, QR URL building, session/CSRF/header logic, atomic no-overwrite saves, SQLite state (sessions/lockouts/index/chunks, persistence + rollback), dedup finalize + quota-via-index, index sync (existing tree, duplicates, promotion), browse path resolution, chunk validation/assembly/sweep, cert fingerprint, lazy app entry point |
+| `tests/component/` | 129 | ~70 s | The original 54 (controls, C1–C4, H1–H5, M1–M8, L1–L5, fix extras) plus gap-fillers and upgrade tests: browse/download/delete (auth, traversal, attachment), dedup (simple, in-batch, pre-existing tree, quota-full duplicate), chunked upload endpoints (flow, owner/size/index validation, abort, quota, sweep), session/lockout/index persistence across app restart, quota accounting, lockout timing, headers, 404/405 |
+| `tests/e2e/` | 11 | ~45 s | Real deployment path: `starting_script.sh` (cert generation + gunicorn HTTPS, 2 workers) in a subprocess on an ephemeral port, driven by stdlib `urllib`. Journeys: login→upload→logout, brute-force lockout, uploaded file not publicly downloadable but downloadable authenticated, admin+QR, wrong password/CSRF, TLS security headers, collision versioning, clean JSON 413 on oversize chunked init, chunked upload→browse→download→delete, dedup second upload, session surviving a server restart |
 
 Component duration is dominated by real bcrypt hashing on every
 login attempt — that is the app working as intended, not test waste.
@@ -50,19 +51,23 @@ the e2e layer runs the same script for real.
 
 Before pyramid (original 54): **89%** total — `app.py` 87%,
 `settings.py` 91%, `utils.py` 100%.
-After pyramid (341 tests): **96%** total — `app.py` 96%,
-`settings.py` 91%, `utils.py` 100%.
+After pyramid (341 tests): **96%** total.
+After the browse/dedup/chunked/SQLite upgrade (416 unit+component
+tests): **99%** total — `app.py` 96%, `auth.py` 98%, `files.py` 98%,
+`routes.py` 99%, `settings.py` 100%, `state.py` 100%,
+`uploads.py` 99%, `utils.py` 97%.
 
 ```sh
-.venv/bin/python -m pytest tests/ -q --basetemp=.pytest-tmp \
-    --cov=.pytest-tmp/srb0/app --cov-report=term-missing
+.venv/bin/coverage run -m pytest tests/unit tests/component -q \
+    --basetemp=.pytest-tmp
+.venv/bin/coverage report -m
 ```
 
 (The component harness imports the app from a temp copy; `.coveragerc`
-maps that path back to `app/`. Remaining uncovered lines are the
-startup-validation raises and `main()`'s gunicorn `exec` — both
-exercised in subprocesses, which coverage cannot see — plus the
-`_tree_size` unreadable-file branch.)
+maps that path back to `app/` and includes both in the source set.
+Remaining misses are the `__main__` guard, the chunked-API 401
+branch line, a symlink-escape guard, and the non-POSIX flock
+fallback.)
 
 ## Layout / seams
 
@@ -73,14 +78,12 @@ exercised in subprocesses, which coverage cannot see — plus the
 - `helpers.py` — shared constants/helpers (avoids conftest-module
   shadowing between layer directories).
 - `component/conftest.py` — per-test state isolation (wipe uploads,
-  clear server-side session/lockout state).
+  log rotations, chunk assemblies; clear every SQLite state table).
 - `unit/conftest.py` — `utils`/`settings` loaded straight from
-  `app/` via importlib; `app.py` internals (session/CSRF/QR-URL/
-  upload helpers) are called directly on the harness-imported module
-  with time mocked, since importing `app.py` standalone triggers
-  startup validation and folder creation. Lockout logic lives inside
-  the `login()` route, so it is tested at component level with
-  mocked time rather than by refactoring the app for testability.
+  `app/` via importlib; auth/upload/files/state helpers are called
+  directly on the harness-imported modules with time mocked.
+  Importing `app.py` is side-effect free now (factory + lazy WSGI
+  proxy); `create_app()` is the startup-validation point.
 
 ## Findings from writing these tests
 
@@ -88,7 +91,7 @@ exercised in subprocesses, which coverage cannot see — plus the
   routed to `unknown_format_files`: the multi-part extension check
   required a stem. Fixed in `app/utils.py` (exact multi-part name
   now matches), covered by unit routing tests.
-- Oversize upload over real gunicorn/HTTPS closes the connection
-  (client sees TLS EOF) instead of returning the friendly 413 page;
-  the 413 logic itself is proven at component level. UX wart, not a
-  security issue — noted in the e2e test.
+- Oversize upload over real gunicorn/HTTPS used to close the
+  connection (client saw TLS EOF) instead of returning the friendly
+  413 page. Fixed by chunked uploads: the client validates size up
+  front and chunked init returns a clean JSON 413, proven in e2e.

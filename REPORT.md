@@ -1,5 +1,7 @@
 # SafeRemoteBackup — what was wrong, why it mattered, and how it was fixed
 
+> **Update (2026-12-12, after this report):** the app has since gained a browse/download/delete UI, SHA-256 deduplication, chunked uploads with progress, and SQLite-backed state (sessions/lockouts/file index) with multi-worker gunicorn. This report remains the historical record of the 22-bug fix round.
+
 ## Summary
 
 SafeRemoteBackup is a small Flask app: you log in with one admin

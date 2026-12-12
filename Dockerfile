@@ -31,6 +31,11 @@ ENV PATH="/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     UPLOAD_DIR=/data/uploads \
     UPLOAD_LOG=/data/upload_log.log \
+    STATE_DB=/data/state.sqlite3 \
+    CHUNK_DIR=/data/chunk-uploads \
+    MAX_UPLOAD_MB=1024 \
+    GUNICORN_WORKERS=2 \
+    GUNICORN_THREADS=4 \
     TLS_CERT=/data/certs/cert.pem \
     TLS_KEY=/data/certs/key.pem
 

@@ -5,11 +5,11 @@ from werkzeug.exceptions import BadRequest
 
 
 def check_csrf(app_mod, method="POST", form=None, session_token="tok-123"):
-    with app_mod.app.test_request_context(
+    with app_mod["flask_app"].test_request_context(
             "/login", method=method, data=form or {}):
         if session_token is not None:
             session["csrf_token"] = session_token
-        return app_mod._check_csrf()
+        return app_mod["auth"].check_csrf()
 
 
 def test_valid_token_passes(app_mod):
@@ -40,9 +40,9 @@ def test_safe_methods_not_checked(app_mod, method):
 
 
 def test_token_injected_and_stable_within_session(app_mod):
-    with app_mod.app.test_request_context("/"):
-        first = app_mod._inject_csrf_token()["csrf_token"]
-        second = app_mod._inject_csrf_token()["csrf_token"]
+    with app_mod["flask_app"].test_request_context("/"):
+        first = app_mod["auth"].inject_csrf_token()["csrf_token"]
+        second = app_mod["auth"].inject_csrf_token()["csrf_token"]
     assert first == second
     assert len(first) >= 32
 
@@ -50,15 +50,15 @@ def test_token_injected_and_stable_within_session(app_mod):
 def test_tokens_differ_between_sessions(app_mod):
     tokens = set()
     for _ in range(5):
-        with app_mod.app.test_request_context("/"):
-            tokens.add(app_mod._inject_csrf_token()["csrf_token"])
+        with app_mod["flask_app"].test_request_context("/"):
+            tokens.add(app_mod["auth"].inject_csrf_token()["csrf_token"])
     assert len(tokens) == 5
 
 
 # --- security headers --------------------------------------------------------
 
 def test_security_headers_set(app_mod):
-    response = app_mod._security_headers(Response("ok"))
+    response = app_mod["auth"].security_headers(Response("ok"))
     assert response.headers["Strict-Transport-Security"].startswith(
         "max-age=31536000")
     assert response.headers["X-Content-Type-Options"] == "nosniff"
@@ -73,5 +73,5 @@ def test_security_headers_set(app_mod):
 def test_security_headers_do_not_override_existing(app_mod):
     response = Response("ok")
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
-    response = app_mod._security_headers(response)
+    response = app_mod["auth"].security_headers(response)
     assert response.headers["X-Frame-Options"] == "SAMEORIGIN"

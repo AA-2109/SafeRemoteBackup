@@ -131,7 +131,7 @@ def test_dependencies_pinned(app_env):
 # --- M7: HOST_IP / port mismatch (QR broken by default) -----------------------
 
 _ADMIN_BODY = (
-    "import re, app; c = app.app.test_client(); "
+    "import re; from app import create_app; c = create_app().test_client(); "
     "tok = re.search(r'name=\"csrf_token\" value=\"([^\"]+)\"', "
     "c.get('/login').get_data(as_text=True)).group(1); "
     f"c.post('/login', data={{'password': '{TEST_PASSWORD}', "

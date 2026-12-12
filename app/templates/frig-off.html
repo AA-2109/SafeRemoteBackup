@@ -1,12 +1,10 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <title>Frig-Off</title>
-</head>
-<body>
+{% extends "base.html" %}
+{% block title %}Frig-Off{% endblock %}
+{% block nav %}{% endblock %}
+{% block content %}
+<section class="card narrow">
     <h1>Frig off</h1>
     <p>{{ error or "Too many wrong passwords, frig off" }}</p>
     <p>Login is locked for 15 minutes after 5 failed attempts.</p>
-</body>
-</html>
+</section>
+{% endblock %}

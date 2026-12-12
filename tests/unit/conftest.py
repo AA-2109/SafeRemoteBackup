@@ -46,11 +46,9 @@ def utils_mod(settings_mod):
 
 @pytest.fixture()
 def app_mod(app_env):
-    """The imported app module, with server-side state cleared."""
-    module = app_env["module"]
-    for attr in ("_sessions", "_login_failures", "_locked_until"):
-        getattr(module, attr, {}).clear()
-    return module
+    """Harness namespace: app/auth/uploads modules + cleared store."""
+    app_env["store"].clear_all()
+    return app_env
 
 
 class FakeTime:
@@ -69,5 +67,6 @@ class FakeTime:
 @pytest.fixture()
 def fake_time(app_mod, monkeypatch):
     fake = FakeTime()
-    monkeypatch.setattr(app_mod, "time", fake)
+    monkeypatch.setattr(app_mod["auth"], "time", fake)
+    monkeypatch.setattr(app_mod["routes"], "time", fake)
     return fake
