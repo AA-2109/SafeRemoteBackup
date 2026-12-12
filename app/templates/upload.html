@@ -9,8 +9,30 @@
 
 <body>
     <h1>Upload Files</h1>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}
+            <p class="flash {{ category }}">{{ message }}</p>
+        {% endfor %}
+    {% endwith %}
+    {% if uploaded %}
+        <p>Uploaded:</p>
+        <ul>
+        {% for name in uploaded %}
+            <li>{{ name }}</li>
+        {% endfor %}
+        </ul>
+    {% endif %}
+    {% if errors %}
+        <p>Failed:</p>
+        <ul>
+        {% for name, reason in errors %}
+            <li>{{ name }}: {{ reason }}</li>
+        {% endfor %}
+        </ul>
+    {% endif %}
     <div>
         <form action="/upload" method="post" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <label for="file-upload" class="custom-file-upload">
                 Choose Files
             </label>
@@ -19,7 +41,8 @@
         </form>
     </div>
     <div>
-        <form action="/logout" method="get">
+        <form action="/logout" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <button type="submit">Logout</button>
         </form>
     </div>
