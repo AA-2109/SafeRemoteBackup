@@ -1,19 +1,20 @@
-# Tests — testing pyramid (427 tests)
+# Tests — testing pyramid (434 tests)
 
 Originally a 54-test reproduction/regression suite for the 22-bug
 fix round (see `../BUGS.md` / `../REPORT.md`). Expanded 2026-12-12
 into a full testing pyramid, then extended for the browse/dedup/
-chunked-upload/SQLite upgrade:
+chunked-upload/SQLite upgrade, plus LXC install-package
+artifact tests:
 
 ```
             /\        e2e       11 tests  (3%)   real gunicorn + HTTPS
            /  \       component 129 tests (30%)   Flask test client
-          /____\      unit      287 tests (67%)  pure logic, no HTTP
+          /____\      unit      294 tests (68%)  pure logic, no HTTP
 ```
 
 | Layer | Tests | Duration | What it covers |
 |---|---|---|---|
-| `tests/unit/` | 287 | ~8 s | Extension routing, filename sanitization, `utils` (folders/hash/log format + rotation), `settings` env parsing + `AppConfig` overrides, startup secret validation, QR URL building, session/CSRF/header logic, atomic no-overwrite saves, SQLite state (sessions/lockouts/index/chunks, persistence + rollback), dedup finalize + quota-via-index, index sync (existing tree, duplicates, promotion), browse path resolution, chunk validation/assembly/sweep, cert fingerprint, lazy app entry point |
+| `tests/unit/` | 294 | ~8 s | Extension routing, filename sanitization, `utils` (folders/hash/log format + rotation), `settings` env parsing + `AppConfig` overrides, startup secret validation, QR URL building, session/CSRF/header logic, atomic no-overwrite saves, SQLite state (sessions/lockouts/index/chunks, persistence + rollback), dedup finalize + quota-via-index, index sync (existing tree, duplicates, promotion), browse path resolution, chunk validation/assembly/sweep, cert fingerprint, lazy app entry point, LXC install artifacts (scripts parse/executable, unit directives, embedded-unit drift) |
 | `tests/component/` | 129 | ~70 s | The original 54 (controls, C1–C4, H1–H5, M1–M8, L1–L5, fix extras) plus gap-fillers and upgrade tests: browse/download/delete (auth, traversal, attachment), dedup (simple, in-batch, pre-existing tree, quota-full duplicate), chunked upload endpoints (flow, owner/size/index validation, abort, quota, sweep), session/lockout/index persistence across app restart, quota accounting, lockout timing, headers, 404/405 |
 | `tests/e2e/` | 11 | ~45 s | Real deployment path: `starting_script.sh` (cert generation + gunicorn HTTPS, 2 workers) in a subprocess on an ephemeral port, driven by stdlib `urllib`. Journeys: login→upload→logout, brute-force lockout, uploaded file not publicly downloadable but downloadable authenticated, admin+QR, wrong password/CSRF, TLS security headers, collision versioning, clean JSON 413 on oversize chunked init, chunked upload→browse→download→delete, dedup second upload, session surviving a server restart |
 
@@ -23,7 +24,7 @@ login attempt — that is the app working as intended, not test waste.
 ## Run
 
 ```sh
-cd ~/workspace/saferemote-backup
+cd SafeRemoteBackup
 .venv/bin/python -m pytest tests/ -q              # unit + component (default)
 .venv/bin/python -m pytest tests/unit -q          # fast layer only
 .venv/bin/python -m pytest tests/component -q
@@ -53,7 +54,9 @@ Before pyramid (original 54): **89%** total — `app.py` 87%,
 `settings.py` 91%, `utils.py` 100%.
 After pyramid (341 tests): **96%** total.
 After the browse/dedup/chunked/SQLite upgrade (416 unit+component
-tests): **99%** total — `app.py` 96%, `auth.py` 98%, `files.py` 98%,
+tests at measurement time; 423 collected now including LXC artifact
+tests, which cover scripts/docs rather than app modules): **99%**
+total — `app.py` 96%, `auth.py` 98%, `files.py` 98%,
 `routes.py` 99%, `settings.py` 100%, `state.py` 100%,
 `uploads.py` 99%, `utils.py` 97%.
 

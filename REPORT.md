@@ -1,6 +1,15 @@
 # SafeRemoteBackup — what was wrong, why it mattered, and how it was fixed
 
-> **Update (2026-12-12, after this report):** the app has since gained a browse/download/delete UI, SHA-256 deduplication, chunked uploads with progress, and SQLite-backed state (sessions/lockouts/file index) with multi-worker gunicorn. This report remains the historical record of the 22-bug fix round.
+> **Status: historical record (2026-12-12).** This report documents
+> the 22-bug hunt and fix round. Everything described as fixed here
+> was subsequently pushed to `main`, and the app has since gained a
+> browse/download/delete UI, SHA-256 deduplication, chunked uploads
+> with progress, SQLite-backed state (sessions/lockouts/file index)
+> with multi-worker gunicorn, a 434-test pyramid, and an LXC install
+> package. For current behaviour see `README.md`,
+> `docs/ARCHITECTURE.md`, and `docs/SECURITY.md`; statements below
+> about test counts, file layout, and push status describe the app
+> as it was during the fix round, not as it is now.
 
 ## Summary
 
@@ -22,12 +31,13 @@ enough to defeat the app's purpose; together they meant an
 unauthenticated stranger could upload, download, and delete-by-
 overwrite your backups, or simply log in.
 
-All 22 are now fixed in the local copy. The proof is the test suite:
+All 22 were fixed in the local copy (and later pushed). The proof is the test suite:
 each bug test asserts the secure behaviour, so before the fixes
 **37 of 41 tests failed** (the 4 passes were sanity controls), and
 after the fixes **54 of 54 pass** (the original 41 plus 13 new tests
 for fixes the original suite didn't cover), run twice with identical
-results. Nothing has been pushed to GitHub yet.
+results. (At the time of writing nothing had been pushed;
+the fixes were pushed to `main` later the same day.)
 
 Below, per bug: what was wrong, a concrete scenario, the fix, and
 the test that now proves it.

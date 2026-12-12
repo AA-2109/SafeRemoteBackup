@@ -1,12 +1,21 @@
 # SafeRemoteBackup — bug hunt report
 
-Repository: `AA-2109/saferemoteBackup` (read-only; nothing was pushed, no
-issues/PRs opened, app code not modified).
+> **Status: historical record (2026-12-12).** The 22 findings below
+> were all fixed and pushed to `main`; the app has since gained
+> browse/download/delete, SHA-256 deduplication, chunked uploads,
+> SQLite-backed state, a 434-test pyramid, and an LXC install
+> package. Test counts, file locations, and "not pushed" statements
+> below describe the fix round as it happened. For current
+> behaviour see `README.md`, `docs/ARCHITECTURE.md`, and
+> `docs/SECURITY.md`. Explanatory companion: `REPORT.md`.
+
+Repository: `AA-2109/SafeRemoteBackup` (at hunt time: read-only;
+nothing was pushed, no issues/PRs opened, app code not modified).
 
 ## Fixes (2026-12-12) — all 22 fixed, suite green
 
-User ordered: "Fix everything (all 22) in one go" (local copy only;
-nothing pushed). **Final result: 54 tests run, 54 passed** — the 41
+User ordered: "Fix everything (all 22) in one go" (local copy first;
+pushed to `main` later the same day). **Final result: 54 tests run, 54 passed** — the 41
 original tests (4 controls + 37 bug tests, assertions kept at least
 as strong) plus 13 new tests in `tests/test_fixes_extra.py`. Suite
 run twice with identical results. Explanatory report: `REPORT.md`.
