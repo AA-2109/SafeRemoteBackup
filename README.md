@@ -121,7 +121,7 @@ Docker volume, owned by `appuser`, existing data never deleted);
 writes `/etc/saferemote-backup/env` (mode 600) with a generated
 `SECRET_KEY` and — if no `ADMIN_PASSWORD` is set — a strong random
 admin password that is printed once and saved in
-`/root/INITIAL_ADMIN_PASSWORD` (mode 600); installs and starts the
+`/data/INITIAL_ADMIN_PASSWORD` (mode 600, service-user-owned); installs and starts the
 hardened `saferemote-backup` systemd service; waits until
 `https://127.0.0.1:5000/login` answers; and prints the URL, the
 initial password, and the certificate fingerprint. `HOST_IP`
@@ -131,10 +131,12 @@ preserved on re-runs.
 
 Then open `https://<container-IP>:5000/`, verify the fingerprint when
 accepting the self-signed certificate, and log in. **Change the
-initial password:** Admin page → *Change password*, then delete
-`/root/INITIAL_ADMIN_PASSWORD` (it no longer applies — the changed
-password is stored in the state database and overrides
-`ADMIN_PASSWORD`).
+initial password:** Admin page → *Change password*. The initial
+password file is then deleted automatically (the changed password
+is stored in the state database and overrides `ADMIN_PASSWORD`).
+Older installs saved it to `/root/INITIAL_ADMIN_PASSWORD`; the
+installer removes that stale copy on the next upgrade once the
+password has been changed.
 
 ```bash
 systemctl status saferemote-backup
@@ -251,8 +253,9 @@ in every worker, with no restart. Other sessions are signed out;
 yours stays. Wrong-current-password attempts count toward the same
 per-IP lockout as failed logins. After a change, `ADMIN_PASSWORD`
 may be removed from the environment (the app then starts on the
-stored hash alone, but still requires `SECRET_KEY`), and on LXC
-installs `/root/INITIAL_ADMIN_PASSWORD` is stale — delete it.
+stored hash alone, but still requires `SECRET_KEY`), and the
+initial password file (`/data/INITIAL_ADMIN_PASSWORD` on LXC) is
+deleted automatically.
 
 **Forgot the changed password?** Set `RESET_ADMIN_PASSWORD=1` in the
 environment (`.env` for Docker, `/etc/saferemote-backup/env` for
@@ -305,7 +308,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests/e2e -m e2e -q  # real gunicorn + HTTPS
 ```
 
-484 tests in a pyramid (321 unit / 152 component / 11 e2e), 99%
+489 tests in a pyramid (324 unit / 154 component / 11 e2e), 99%
 branch coverage (unit+component). Details, including the
 `OLD_DEFAULT_PASSWORD` regression tests and coverage commands, are
 in [tests/README.md](tests/README.md). Architecture notes live in

@@ -21,15 +21,16 @@
     {% if password_changed %}
     <p class="hint">The password was changed here and is stored in
        the state database. The <code>ADMIN_PASSWORD</code>
-       environment variable no longer applies; on LXC installs delete
-       <code>/root/INITIAL_ADMIN_PASSWORD</code> if it still
-       exists.</p>
+       environment variable no longer applies; the initial
+       password file was deleted automatically (on older LXC
+       installs, <code>/root/INITIAL_ADMIN_PASSWORD</code> is
+       removed by the installer on the next upgrade).</p>
     {% else %}
     <p class="hint">The <code>ADMIN_PASSWORD</code> environment
        variable is currently in effect. Changing the password here
        stores it in the state database and overrides the environment
-       variable; on LXC installs delete
-       <code>/root/INITIAL_ADMIN_PASSWORD</code> afterwards.</p>
+       variable; the initial password file is
+       deleted automatically.</p>
     {% endif %}
     <form action="{{ url_for('change_password') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

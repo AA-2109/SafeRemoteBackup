@@ -88,9 +88,11 @@ beyond basic size/count/quota limits.
 - Docker: secrets live in your `.env` (keep it out of git — it is
   gitignored). LXC: `/etc/saferemote-backup/env`, mode 600,
   root-owned; the installer-generated initial password is also in
-  `/root/INITIAL_ADMIN_PASSWORD` (600) until you delete it. After
-  changing the password in the UI that file (and `ADMIN_PASSWORD`
-  itself) is stale — delete the file; the state DB hash is the
+  `/data/INITIAL_ADMIN_PASSWORD` (600, service-user-owned — no more
+  exposure than the env file the service already reads). Changing
+  the password in the UI deletes that file automatically (the
+  legacy `/root/INITIAL_ADMIN_PASSWORD` from older installs is
+  removed by the installer on upgrade); the state DB hash is the
   credential now, so protect `state.sqlite3` like a password file.
 - Secrets are never logged. The upload audit log records timestamps,
   paths, and content hashes — treat it as sensitive metadata anyway.
@@ -139,8 +141,8 @@ beyond basic size/count/quota limits.
    normal backup tooling; test a restore.
 6. Keep the host/container updated; re-run `lxc/install.sh` or
    rebuild the Docker image to update the app.
-7. Change the initial password on the admin page and delete
-   `/root/INITIAL_ADMIN_PASSWORD` (LXC) afterwards.
+7. Change the initial password on the admin page; the initial
+   password file is deleted automatically.
 
 ## Reporting issues
 

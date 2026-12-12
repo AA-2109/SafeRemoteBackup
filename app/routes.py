@@ -153,18 +153,30 @@ def register_routes(app, config, store, bcrypt,
         if problem:
             flash(problem, "error")
             return redirect(url_for("get_admin_page"))
+        was_changed_before = \
+            store.get_admin_password_hash() is not None
         store.set_admin_password_hash(
             bcrypt.generate_password_hash(new).decode("utf-8"), now)
         store.delete_other_sessions(session.get("sid"))
         store.clear_login_state(ip)
+        deleted, legacy_may_remain = \
+            auth.delete_initial_password_files(config.state_db)
         current_app.logger.info(
             "Admin password changed from %s; other sessions "
             "invalidated.", ip)
-        flash("Password changed. Other sessions have been signed "
-              "out. The ADMIN_PASSWORD environment variable no "
-              "longer applies; on LXC installs delete "
-              "/root/INITIAL_ADMIN_PASSWORD if it still exists.",
-              "success")
+        message = ("Password changed. Other sessions have been "
+                   "signed out. The ADMIN_PASSWORD environment "
+                   "variable no longer applies.")
+        if deleted:
+            message += (" The initial password file was deleted "
+                        "automatically.")
+        elif legacy_may_remain and not was_changed_before:
+            message += (" If /root/INITIAL_ADMIN_PASSWORD still "
+                        "exists from install time, delete it: "
+                        "sudo rm /root/INITIAL_ADMIN_PASSWORD "
+                        "(the installer also removes it on the "
+                        "next upgrade).")
+        flash(message, "success")
         return redirect(url_for("get_admin_page"))
 
     # --- browse / download / delete ------------------------------------

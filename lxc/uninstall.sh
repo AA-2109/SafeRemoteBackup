@@ -9,7 +9,9 @@ DATA_DIR="/data"
 ENV_DIR="/etc/saferemote-backup"
 UNIT_NAME="saferemote-backup.service"
 UNIT_PATH="/etc/systemd/system/${UNIT_NAME}"
-INITIAL_PASSWORD_FILE="/root/INITIAL_ADMIN_PASSWORD"
+# Legacy location; current installs keep it in $DATA_DIR
+# (removed with the purge below).
+LEGACY_INITIAL_PASSWORD_FILE="/root/INITIAL_ADMIN_PASSWORD"
 
 PURGE=0
 ASSUME_YES=0
@@ -67,8 +69,8 @@ log "Removed $APP_DIR (app + venv)"
 
 if [[ "$PURGE" -eq 1 ]]; then
     rm -rf "$DATA_DIR" "$ENV_DIR"
-    rm -f "$INITIAL_PASSWORD_FILE"
-    log "Purged $DATA_DIR, $ENV_DIR, $INITIAL_PASSWORD_FILE"
+    rm -f "$LEGACY_INITIAL_PASSWORD_FILE"
+    log "Purged $DATA_DIR, $ENV_DIR, $LEGACY_INITIAL_PASSWORD_FILE"
     log "Note: the appuser account was left in place (harmless); remove with: userdel appuser"
 else
     log "Kept $DATA_DIR (backups) and $ENV_DIR (config/secrets)"

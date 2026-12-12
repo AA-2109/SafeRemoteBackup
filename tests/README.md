@@ -1,4 +1,4 @@
-# Tests — testing pyramid (484 tests)
+# Tests — testing pyramid (489 tests)
 
 Originally a 54-test reproduction/regression suite for the 22-bug
 fix round (see `../BUGS.md` / `../REPORT.md`). Expanded 2026-12-12
@@ -8,14 +8,14 @@ artifact tests, and change-password tests:
 
 ```
             /\        e2e       11 tests  (3%)   real gunicorn + HTTPS
-           /  \       component 152 tests (31%)   Flask test client
-          /____\      unit      321 tests (66%)  pure logic, no HTTP
+           /  \       component 154 tests (31%)   Flask test client
+          /____\      unit      324 tests (66%)  pure logic, no HTTP
 ```
 
 | Layer | Tests | Duration | What it covers |
 |---|---|---|---|
-| `tests/unit/` | 321 | ~8 s | Extension routing, filename sanitization, `utils` (folders/hash/log format + rotation), `settings` env parsing + `AppConfig` overrides, startup secret validation, QR URL building, session/CSRF/header logic, atomic no-overwrite saves, SQLite state (sessions/lockouts/index/chunks, persistence + rollback), dedup finalize + quota-via-index, index sync (existing tree, duplicates, promotion), browse path resolution, chunk validation/assembly/sweep, cert fingerprint, password-change validation/precedence/reset-flag parsing, lazy app entry point, LXC install artifacts (scripts parse/executable, unit directives, embedded-unit drift) |
-| `tests/component/` | 152 | ~70 s | The original 54 (controls, C1–C4, H1–H5, M1–M8, L1–L5, fix extras) plus gap-fillers and upgrade tests: browse/download/delete (auth, traversal, attachment), dedup (simple, in-batch, pre-existing tree, quota-full duplicate), chunked upload endpoints (flow, owner/size/index validation, abort, quota, sweep), session/lockout/index persistence across app restart, quota accounting, lockout timing, headers, 404/405, change password (flow, session invalidation, wrong-current lockout, startup/reset rules) |
+| `tests/unit/` | 324 | ~8 s | Extension routing, filename sanitization, `utils` (folders/hash/log format + rotation), `settings` env parsing + `AppConfig` overrides, startup secret validation, QR URL building, session/CSRF/header logic, atomic no-overwrite saves, SQLite state (sessions/lockouts/index/chunks, persistence + rollback), dedup finalize + quota-via-index, index sync (existing tree, duplicates, promotion), browse path resolution, chunk validation/assembly/sweep, cert fingerprint, password-change validation/precedence/reset-flag parsing, lazy app entry point, LXC install artifacts (scripts parse/executable, unit directives, embedded-unit drift) |
+| `tests/component/` | 154 | ~70 s | The original 54 (controls, C1–C4, H1–H5, M1–M8, L1–L5, fix extras) plus gap-fillers and upgrade tests: browse/download/delete (auth, traversal, attachment), dedup (simple, in-batch, pre-existing tree, quota-full duplicate), chunked upload endpoints (flow, owner/size/index validation, abort, quota, sweep), session/lockout/index persistence across app restart, quota accounting, lockout timing, headers, 404/405, change password (flow, session invalidation, wrong-current lockout, startup/reset rules) |
 | `tests/e2e/` | 11 | ~45 s | Real deployment path: `starting_script.sh` (cert generation + gunicorn HTTPS, 2 workers) in a subprocess on an ephemeral port, driven by stdlib `urllib`. Journeys: login→upload→logout, brute-force lockout, uploaded file not publicly downloadable but downloadable authenticated, admin+QR, wrong password/CSRF, TLS security headers, collision versioning, clean JSON 413 on oversize chunked init, chunked upload→browse→download→delete, dedup second upload, session surviving a server restart |
 
 Component duration is dominated by real bcrypt hashing on every

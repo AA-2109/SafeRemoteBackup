@@ -68,7 +68,7 @@ def test_admin_page_shows_change_form(client, login):
         assert f'name="{field}"' in page
     # Before any change the env bootstrap password is in effect.
     assert "currently in effect" in page
-    assert "INITIAL_ADMIN_PASSWORD" in page
+    assert "deleted automatically" in page
 
 
 def test_admin_page_note_after_change(client, login, app_env):
@@ -278,3 +278,26 @@ def test_reset_without_stored_hash_is_harmless(app_env):
     restarted = make_app(app_env, reset_admin_password=True)
     _, resp = login_as(restarted, TEST_PASSWORD)
     assert resp.status_code == 302
+
+
+def test_change_password_deletes_initial_password_file(
+        client, login, app_env):
+    import os
+    initial = os.path.join(
+        os.path.dirname(app_env["config"].state_db),
+        "INITIAL_ADMIN_PASSWORD")
+    with open(initial, "w", encoding="utf-8") as fh:
+        fh.write(TEST_PASSWORD + "\n")
+    login(client)
+    assert change(client).status_code == 302
+    assert not os.path.exists(initial)
+    page = client.get("/admin").get_data(as_text=True)
+    assert "applies. The initial password file was deleted" in page
+
+
+def test_change_password_without_initial_file(client, login):
+    login(client)
+    assert change(client).status_code == 302
+    page = client.get("/admin").get_data(as_text=True)
+    assert "Password changed." in page
+    assert "applies. The initial password file was deleted" not in page

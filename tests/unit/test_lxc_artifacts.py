@@ -113,3 +113,23 @@ def test_readme_documents_lxc_install():
     assert "./lxc/uninstall.sh" in readme
     assert "/root/INITIAL_ADMIN_PASSWORD" in readme
     assert "1010001" in readme  # Proxmox unprivileged uid mapping note
+
+
+def test_summary_branches_on_generated_password():
+    """Upgrade must not claim a password was printed above."""
+    text = _read(INSTALL)
+    assert 'if [[ -n "$GENERATED_PASSWORD" ]]; then' in text
+    assert "Admin password: (unchanged" in text
+    assert "RESET_ADMIN_PASSWORD=1" in text
+
+
+def test_initial_password_file_in_data_dir():
+    text = _read(INSTALL)
+    assert 'INITIAL_PASSWORD_FILE="${DATA_DIR}/INITIAL_ADMIN_PASSWORD"' \
+        in text
+    assert 'LEGACY_INITIAL_PASSWORD_FILE="/root/INITIAL_ADMIN_PASSWORD"' \
+        in text
+    # Upgrade cleanup of stale files once password changed.
+    assert "password_changed_in_panel" in text
+    assert "Removed stale initial password file" in text
+    assert "deleted automatically" in text

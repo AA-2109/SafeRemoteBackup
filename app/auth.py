@@ -210,3 +210,51 @@ def start_session(store, now=None):
 def end_session(store):
     store.delete_session(session.get("sid"))
     session.clear()
+
+
+# The installer writes the generated initial password to a file in
+# the state directory (service-user-owned, mode 600) so the panel
+# can delete it automatically on the first password change. Older
+# installs used /root/INITIAL_ADMIN_PASSWORD, which the unprivileged
+# panel cannot remove; the installer (root) cleans that up on
+# upgrade once the password has been changed.
+INITIAL_PASSWORD_FILENAME = "INITIAL_ADMIN_PASSWORD"
+LEGACY_INITIAL_PASSWORD_FILE = "/root/INITIAL_ADMIN_PASSWORD"
+
+
+def initial_password_file(state_db_path):
+    """Path of the initial-password file next to the state DB."""
+    return os.path.join(
+        os.path.dirname(os.path.abspath(state_db_path)),
+        INITIAL_PASSWORD_FILENAME)
+
+
+def delete_initial_password_files(
+        state_db_path, legacy_path=LEGACY_INITIAL_PASSWORD_FILE):
+    """Delete stale initial-password files after a password change.
+
+    Returns (deleted_paths, legacy_may_remain). The state-dir file is
+    service-user-owned and deletes cleanly. The legacy /root file
+    usually cannot even be stat'ed by the panel user, so a
+    permission error means it *may* still exist; the caller decides
+    whether to mention manual removal.
+    """
+    deleted = []
+    state_file = initial_password_file(state_db_path)
+    try:
+        os.unlink(state_file)
+        deleted.append(state_file)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        pass
+    legacy_may_remain = False
+    if os.path.abspath(legacy_path) != os.path.abspath(state_file):
+        try:
+            os.unlink(legacy_path)
+            deleted.append(legacy_path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            legacy_may_remain = True
+    return deleted, legacy_may_remain

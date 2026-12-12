@@ -18,7 +18,12 @@ UNIT_PATH="/etc/systemd/system/${UNIT_NAME}"
 APP_USER="appuser"
 APP_UID=10001
 REPO_URL="https://github.com/AA-2109/SafeRemoteBackup.git"
-INITIAL_PASSWORD_FILE="/root/INITIAL_ADMIN_PASSWORD"
+# Initial password file lives in the data dir (service-user-owned)
+# so the panel can delete it automatically on password change.
+# Older installs used /root/INITIAL_ADMIN_PASSWORD; cleaned up
+# below once the password has been changed in the panel.
+INITIAL_PASSWORD_FILE="${DATA_DIR}/INITIAL_ADMIN_PASSWORD"
+LEGACY_INITIAL_PASSWORD_FILE="/root/INITIAL_ADMIN_PASSWORD"
 
 SOURCE_DIR="${SRB_SOURCE_DIR:-}"
 USE_SYSTEMD=1
@@ -228,8 +233,41 @@ if [[ -z "$(env_get ADMIN_PASSWORD)" ]]; then
     GENERATED_PASSWORD="$(openssl rand -hex 16)"
     env_set ADMIN_PASSWORD "$GENERATED_PASSWORD"
     printf '%s\n' "$GENERATED_PASSWORD" > "$INITIAL_PASSWORD_FILE"
+    chown "$APP_USER:$APP_USER" "$INITIAL_PASSWORD_FILE"
     chmod 600 "$INITIAL_PASSWORD_FILE"
     log "Generated initial admin password (see summary below)"
+fi
+
+# Upgrade cleanup: if the password was already changed in the
+# panel, any initial-password file is stale - remove it (the panel
+# cannot delete the legacy /root copy itself).
+password_changed_in_panel() {
+    local db="$1"
+    [[ -f "$db" ]] || return 1
+    python3 - "$db" <<'PYEOF'
+import sqlite3
+import sys
+
+try:
+    conn = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+    row = conn.execute(
+        "SELECT 1 FROM admin_password WHERE id = 1").fetchone()
+except sqlite3.Error:
+    sys.exit(1)
+sys.exit(0 if row else 1)
+PYEOF
+}
+STATE_DB_PATH="$(env_get STATE_DB)"
+STATE_DB_PATH="${STATE_DB_PATH:-$DATA_DIR/state.sqlite3}"
+if password_changed_in_panel "$STATE_DB_PATH"; then
+    for stale in "$INITIAL_PASSWORD_FILE" \
+            "$LEGACY_INITIAL_PASSWORD_FILE"; do
+        if [[ -f "$stale" ]]; then
+            rm -f "$stale"
+            log "Removed stale initial password file $stale" \
+                "(password was changed in the panel)"
+        fi
+    done
 fi
 
 DETECTED_IP="${SRB_HOST_IP:-}"
@@ -322,12 +360,21 @@ echo "  URL:            https://${HOST_IP_VALUE}:${APP_PORT_VALUE}/"
 if [[ -n "$GENERATED_PASSWORD" ]]; then
     echo "  Admin password: ${GENERATED_PASSWORD}"
     echo "                  (also saved in ${INITIAL_PASSWORD_FILE})"
-    echo "  Change it:      log in, Admin page -> Change password,"
-    echo "                  then delete ${INITIAL_PASSWORD_FILE}"
-    echo "                  (the changed password is stored in the"
-    echo "                  state DB and overrides ADMIN_PASSWORD)"
+    echo "  Change it:      log in, Admin page -> Change password"
+    echo "                  (the initial password file is then"
+    echo "                  deleted automatically; the changed"
+    echo "                  password is stored in the state DB and"
+    echo "                  overrides ADMIN_PASSWORD)"
 else
-    echo "  Admin password: (unchanged, from ${ENV_FILE})"
+    echo "  Admin password: (unchanged - log in with your existing"
+    echo "                  password: the one you set on the Admin"
+    echo "                  page if you changed it, otherwise"
+    echo "                  ADMIN_PASSWORD in ${ENV_FILE}, or"
+    echo "                  ${INITIAL_PASSWORD_FILE} if still present)"
+    echo "  Forgotten it?   set a new ADMIN_PASSWORD and"
+    echo "                  RESET_ADMIN_PASSWORD=1 in ${ENV_FILE},"
+    echo "                  restart the service, log in, then remove"
+    echo "                  RESET_ADMIN_PASSWORD (see README)"
 fi
 if [[ -f "$DATA_DIR/certs/cert.pem" ]]; then
     FINGERPRINT="$(openssl x509 -in "$DATA_DIR/certs/cert.pem" -noout \

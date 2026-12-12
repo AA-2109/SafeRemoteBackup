@@ -175,3 +175,20 @@ def test_reset_flag_defaults_off(app_mod, monkeypatch):
     config = settings.AppConfig.from_env(
         {"reset_admin_password": False})
     assert config.reset_admin_password is False
+
+
+def test_delete_initial_password_files_helper(app_mod, tmp_path):
+    auth = app_mod["auth"]
+    state_db = tmp_path / "state.sqlite3"
+    initial = tmp_path / "INITIAL_ADMIN_PASSWORD"
+    legacy = tmp_path / "legacy" / "INITIAL_ADMIN_PASSWORD"
+    legacy.parent.mkdir()
+    initial.write_text("secret\n")
+    legacy.write_text("secret\n")
+    deleted, may_remain = auth.delete_initial_password_files(
+        str(state_db), legacy_path=str(legacy))
+    assert not initial.exists() and not legacy.exists()
+    assert len(deleted) == 2 and may_remain is False
+    deleted, may_remain = auth.delete_initial_password_files(
+        str(state_db), legacy_path=str(legacy))
+    assert deleted == [] and may_remain is False
