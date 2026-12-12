@@ -1,0 +1,13 @@
+.git
+.env
+.venv
+.pytest_cache
+tests
+BUGS.md
+REPORT.md
+app/cert.pem
+app/key.pem
+app/uploads
+app/__pycache__
+**/__pycache__
+upload_log.log

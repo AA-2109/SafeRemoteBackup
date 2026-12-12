@@ -1,0 +1,11 @@
+.env
+cert.pem
+key.pem
+*.pem
+uploads/
+app/uploads/
+upload_log.log
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/

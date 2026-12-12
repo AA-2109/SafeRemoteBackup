@@ -1,127 +1,113 @@
 # Safe Remote Backup
 
-- TLS/SSL encryption for secure communication
-- Brute-force protection during login attempts
-- Dynamic folder creation for organizing uploads
-- QR code generation for accessing upload page from mobile devices
-- Session management with authentication and logout functionality
+A small self-hosted file-upload backup server: log in from any device,
+upload files, and they are sorted into folders by type on your server.
+
+- TLS encryption with a persistent self-signed certificate
+- Login with bcrypt-hashed password, server-side brute-force lockout
+- Uploads sorted into folders by extension (case-insensitive)
+- QR code on the admin page for opening the upload page on a phone
+- Sessions expire after 30 minutes of inactivity; logout really
+  invalidates the session
 
 ---
 
-## Features
-
-1. **Secure Login System**
-   - Passwords are securely hashed using `bcrypt`.
-   - Brute-force protection with a failed login counter.
-   - Sessions managed with Flask's `session` module.
-
-2. **TLS/SSL Configuration**
-   - TLS/SSL enforced using strong ciphers.
-   - Certificates loaded for secure communication.
-
-3. **Dynamic File Organization**
-   - Files are uploaded to structured directories based on their extensions.
-   - Unsupported file types are placed in an `unknown_format_files` folder.
-
-4. **QR Code Generation**
-   - QR code created dynamically for accessing the admin portal.
-
-5. **Session Management**
-   - Authenticated sessions for secure access to admin features.
-   - Automatic session timeout after 30 minutes.
-
----
-
-## Prerequisites
-
-1. **Python (>= 3.8)**
-2. **Flask and Required Dependencies**
-   - Install dependencies using `pip install -r requirements.txt`.
-3. **Docker**
-
----
-
-## Installation
+## Installation (Docker)
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/Obluchatel/SafeRemoteBackup.git
-   cd SafeRemoteBackup
+   git clone https://github.com/AA-2109/saferemoteBackup.git
+   cd saferemoteBackup
    ```
 
-2. Add your configuration in `settings.py`, e.g.:
-   ```python
-   folders_dict = {
-       'images': ['jpg', 'png', 'gif'],
-       'documents': ['pdf', 'docx', 'txt'],
-       'videos': ['mp4', 'avi'],
-   }
+2. Create a `.env` file with your secrets and settings. **There is no
+   default password** — the app refuses to start without these:
+   ```bash
+   ADMIN_PASSWORD=choose-a-long-password   # at least 12 characters
+   SECRET_KEY=$(openssl rand -hex 32)      # keep stable across restarts
+   HOST_IP=192.168.1.10                    # address your phone can reach
+   APP_PORT=5000                           # port in the QR code / browser
+   UPLOAD_DIR=/mnt/share/uploads           # host folder for backups
+   ```
+   Generate `SECRET_KEY` once and keep it: changing it logs everyone out.
 
-   strong_password = 'your_admin_password'
+3. Make the upload folder writable by the container user (uid 10001):
+   ```bash
+   mkdir -p /mnt/share/uploads
+   sudo chown -R 10001:10001 /mnt/share/uploads
    ```
-3. Update `docker-compose.yaml` file, e.g.:
-    ```bash
-    ports:
-      - "${APP_PORT:-5000}:${CONTAINER_PORT:-5000}"
-    environment:
-      - HOST_IP=${HOST_IP:-127.0.0.1}
-    volumes:
-      - "${UPLOAD_DIR:-/mnt/share/uploads}:/app/static/uploads"
+
+4. Run:
+   ```bash
+   docker compose up --build -d
    ```
----
+
+5. Open `https://<HOST_IP>:5000/`, accept the self-signed certificate
+   (verify the SHA-256 fingerprint printed in `docker compose logs`
+   on first start — it stays the same across restarts), and log in
+   with `ADMIN_PASSWORD`.
+
+Uploads land in `$UPLOAD_DIR/uploads/<folder>/`, the upload log in
+`$UPLOAD_DIR/upload_log.log`, and the TLS certificate in
+`$UPLOAD_DIR/certs/`. To use your own certificate, put `cert.pem` and
+`key.pem` in `$UPLOAD_DIR/certs/` before starting; an existing
+certificate is never overwritten.
+
+> **Upgrading from an older version:** uploads used to live directly
+> in the mounted folder (and were web-accessible). Move your existing
+> category folders into `$UPLOAD_DIR/uploads/` to keep them.
+
+## Configuration
+
+All configuration is via environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ADMIN_PASSWORD` | *(required)* | Login password, 12–72 bytes |
+| `SECRET_KEY` | *(required)* | Session signing key, ≥16 chars, stable |
+| `HOST_IP` | request host | Host advertised in the QR code; also a cert SAN |
+| `APP_PORT` | `5000` | Public port in the QR code / browser URL |
+| `CONTAINER_PORT` | `5000` | Port the server binds inside the container |
+| `UPLOAD_DIR` | `/mnt/share/uploads` (compose) | Host folder mounted at `/data` |
+| `MAX_UPLOAD_MB` | `16` | Max size of one upload request (MiB) |
+| `MAX_UPLOAD_FILES` | `20` | Max files per upload request |
+| `UPLOAD_QUOTA_MB` | `0` (off) | Max total size of the upload tree (MiB) |
+
+Folder routing by extension is defined in `app/settings.py`
+(`folders_dict`); unknown types go to `unknown_format_files`.
 
 ## Usage
 
-1. **Run the Application:**
-   ```bash
-   docker compose up --build
-   ```
+- **Upload page** (`/`): pick files and upload. Files are sorted by
+  extension; uploading a name that already exists keeps both copies
+  (the new one gets a `_1`, `_2`, … suffix) — nothing is overwritten.
+- **Admin page** (`/admin`, login required): QR code encoding the
+  upload page URL (`https://<HOST_IP>:<APP_PORT>/`) for your phone.
+- **Logout** invalidates the session on the server immediately.
 
-2. **Access the Web Interface:**
-   - Navigate to `https://<$HOST_IP>:5000/` in your browser.
+## Security notes
 
-3. **Login:**
-   - Enter the admin password defined in `settings.py`.
+- Every page except `/login` requires authentication; uploads are
+  stored outside the web root and are not downloadable over HTTP.
+- After **5 failed login attempts** from one IP, login is locked for
+  **15 minutes** (tracked on the server — dropping cookies does not
+  reset it).
+- Sessions expire after **30 minutes of inactivity**; cookies are
+  `Secure; HttpOnly; SameSite=Lax`. All forms carry CSRF tokens.
+- TLS 1.2+ with ECDHE ciphers via gunicorn; the container runs as a
+  non-root user with a read-only root filesystem and no capabilities.
+- This is a single-user home server, not a multi-tenant service:
+  anyone with the password has full upload access, and there is no
+  download UI — retrieve backups from the upload folder directly.
 
-4. **Upload Files:**
-   - Files are saved in structured directories under `UPLOAD_DIR` in `docker-compose.yaml`.
+## Development
 
-5. **Admin Page:**
-   - Find a link for mobile devices on admin portal - QR code and IP address are available there.
-
----
-
-## Security Features
-
-1. **Password Hashing:**
-   - Admin password is hashed using `bcrypt`.
-
-2. **Session Management:**
-   - Sessions expire after 30 minutes of inactivity.
-
-3. **Brute Force Protection:**
-   - Limits login attempts to 5 before locking the user out.
-
-4. **TLS Enforcement:**
-   - Secure communication enforced using strong TLS ciphers.
-
----
-
-## Notes
-
-1. Ensure the `settings.py` file is configured correctly.
-2. Store `cert.pem` and `key.pem` securely and update them as needed.
-
----
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt pytest
+.venv/bin/python -m pytest tests/ -q
+```
 
 ## License
 
-This project is licensed under the MIT License. See the LICENSE file for details.
-
----
-
-## Contributing
-
-Contributions are welcome! Feel free to submit issues or pull requests for improvements.
-
----
+MIT License. See the [LICENSE](LICENSE) file for details.

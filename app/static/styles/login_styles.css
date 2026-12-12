@@ -49,7 +49,7 @@ p {
   margin: 0px 0;
   font-size: 14px;
 }
-p[style="color: red;"] {
+p.error {
   color: red;
   font-weight: bold;
 }

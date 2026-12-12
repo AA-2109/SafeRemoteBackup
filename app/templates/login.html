@@ -9,9 +9,10 @@
 <body>
     <h1>Login to Upload Page</h1>
     {% if error %}
-        <p style="color: red;">{{ error }}</p>
+        <p class="error">{{ error }}</p>
     {% endif %}
     <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label for="password">Password:</label>
         <input type="password" id="password" name="password" placeholder="Enter your password" required>
         <button type="submit">Login</button>
