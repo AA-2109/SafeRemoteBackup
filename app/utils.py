@@ -20,7 +20,8 @@ def get_folder_name_str(filename, folders=None, base=None):
     lower = filename.lower()
     for folder, extensions in folders.items():
         for ext in extensions:
-            if "." in ext and lower.endswith("." + ext):
+            if "." in ext and (lower == ext
+                               or lower.endswith("." + ext)):
                 return os.path.join(base, folder)
     ext = lower.rsplit(".", 1)[-1] if "." in lower else ""
     for folder, extensions in folders.items():

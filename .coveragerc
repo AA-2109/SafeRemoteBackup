@@ -1,0 +1,7 @@
+[run]
+relative_files = True
+branch = True
+[paths]
+source =
+    app
+    .pytest-tmp/srb0/app

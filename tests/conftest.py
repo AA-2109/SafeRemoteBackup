@@ -1,7 +1,14 @@
-"""Test harness for saferemoteBackup.
+"""Shared harness for the saferemoteBackup test pyramid.
 
-Updated for the fixed app (interface changes, assertions unchanged in
-strength):
+Layers:
+- tests/unit/      pure logic, no HTTP (see tests/unit/conftest.py)
+- tests/component/ Flask test client against the real app (the
+                   original 54-test suite plus gap-fillers)
+- tests/e2e/       real gunicorn subprocess over HTTPS, marker `e2e`,
+                   excluded from the default run (see pytest.ini)
+
+The component harness (app_env and friends) is unchanged from the
+original suite:
 - Admin password / secret key come from env vars (C4/L4): the harness
   sets ADMIN_PASSWORD to a test-only password and SECRET_KEY to a
   test-only value before import. The old committed default must NOT
@@ -10,12 +17,11 @@ strength):
 - Every POST needs a CSRF token (M1): login/upload fixtures fetch one
   from the form like a browser would; upload(..., csrf=False) omits it
   for the CSRF rejection test.
-- Server-side session/lockout state is cleared between tests for
-  isolation (the lockout test would otherwise lock out later tests).
+- Server-side session/lockout state is cleared between component
+  tests (tests/component/conftest.py) for isolation.
 """
 import io
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -23,24 +29,21 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-APP_SRC = REPO_ROOT / "app"
-# The pre-fix published default password, kept out of the repo.
-# Set OLD_DEFAULT_PASSWORD to run the C4 regression tests.
-DEFAULT_PASSWORD = os.environ.get("OLD_DEFAULT_PASSWORD", "")
-TEST_PASSWORD = "test-admin-password-123"
-TEST_SECRET = "test-secret-key-0123456789abcdef"
-HOST_IP = "192.0.2.10"
+from helpers import (APP_SRC, CSRF_RE, HOST_IP, REPO_ROOT, TEST_PASSWORD,
+                     TEST_SECRET, csrf_token)
 
-_CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
+# Re-exported for backwards compatibility with older imports.
+__all__ = ["csrf_token"]
 
 
-def csrf_token(client, path="/login"):
-    """Fetch a page and extract its CSRF token, like a browser."""
-    resp = client.get(path)
-    match = _CSRF_RE.search(resp.get_data(as_text=True))
-    assert match, f"no CSRF token found on {path} (HTTP {resp.status_code})"
-    return match.group(1)
+def pytest_collection_modifyitems(items):
+    """Tag every test with its pyramid layer marker by directory."""
+    for item in items:
+        parts = Path(str(item.fspath)).parts
+        for layer in ("unit", "component", "e2e"):
+            if layer in parts:
+                item.add_marker(getattr(pytest.mark, layer))
+                break
 
 
 def _make_cert(directory: Path) -> None:
@@ -89,18 +92,6 @@ def app_env(tmp_path_factory):
     os.chdir(old_cwd)
 
 
-@pytest.fixture(autouse=True)
-def clean_state(app_env):
-    uploads = app_env["uploads"]
-    shutil.rmtree(uploads, ignore_errors=True)
-    uploads.mkdir(parents=True, exist_ok=True)
-    app_env["log"].unlink(missing_ok=True)
-    module = app_env["module"]
-    for attr in ("_sessions", "_login_failures", "_locked_until"):
-        getattr(module, attr, {}).clear()
-    yield
-
-
 @pytest.fixture()
 def client(app_env):
     """A fresh client: no cookies, no session."""
@@ -132,16 +123,12 @@ def upload():
         if csrf:
             # Token from the upload form if logged in, else login form.
             page = client.get("/")
-            match = _CSRF_RE.search(page.get_data(as_text=True))
+            match = CSRF_RE.search(page.get_data(as_text=True))
             if not match:
-                match = _CSRF_RE.search(
+                match = CSRF_RE.search(
                     client.get("/login").get_data(as_text=True))
             assert match, "no CSRF token found for upload"
             data["csrf_token"] = match.group(1)
         return client.post("/upload", data=data,
                            content_type="multipart/form-data")
     return _upload
-
-
-def uploaded_files(uploads: Path):
-    return sorted(p for p in uploads.rglob("*") if p.is_file())
