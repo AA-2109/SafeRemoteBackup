@@ -23,16 +23,17 @@ with your usual disk backup for that).
 - **Browse / download / delete**: authenticated files page with
   category counts, sizes, and dates; downloads are always
   attachments, never rendered inline.
-- **Auth**: one admin password (bcrypt), server-side brute-force
-  lockout (5 failures → 15 minutes), 30-minute inactivity session
-  timeout, logout that really invalidates the session, CSRF tokens
-  on every form.
+- **Auth**: one admin password (bcrypt), changeable on the admin
+  page, server-side brute-force lockout (5 failures → 15 minutes),
+  30-minute inactivity session timeout, logout that really
+  invalidates the session, CSRF tokens on every form.
 - **TLS**: persistent self-signed certificate (generated once, never
   overwritten), fingerprint shown on the admin page and in the logs
   so you can verify it on new devices. Bring your own cert if you
   have one.
-- **State**: sessions, lockouts, and the dedup index live in SQLite,
-  so restarts don't log you out and gunicorn can run multiple workers.
+- **State**: sessions, lockouts, the dedup index, and a changed
+  admin password (bcrypt hash) live in SQLite, so restarts don't
+  log you out and gunicorn can run multiple workers.
 - **QR code**: the admin page shows a QR code for opening the upload
   page on a phone.
 
@@ -62,8 +63,10 @@ one data directory (`/data` inside the container).
    UPLOAD_DIR=/mnt/share/uploads           # host folder mounted at /data
    ```
 
-   Changing `SECRET_KEY` later logs everyone out; changing
-   `ADMIN_PASSWORD` takes effect on restart.
+   Changing `SECRET_KEY` later logs everyone out. `ADMIN_PASSWORD`
+   is the bootstrap password: you can change the password on the
+   admin page instead (see *Changing / resetting the password*
+   below), after which the environment value no longer applies.
 
 3. Make the data folder writable by the container user (uid 10001):
 
@@ -128,10 +131,10 @@ preserved on re-runs.
 
 Then open `https://<container-IP>:5000/`, verify the fingerprint when
 accepting the self-signed certificate, and log in. **Change the
-initial password:** edit `ADMIN_PASSWORD` in
-`/etc/saferemote-backup/env`, run
-`systemctl restart saferemote-backup`, and delete
-`/root/INITIAL_ADMIN_PASSWORD`.
+initial password:** Admin page → *Change password*, then delete
+`/root/INITIAL_ADMIN_PASSWORD` (it no longer applies — the changed
+password is stored in the state database and overrides
+`ADMIN_PASSWORD`).
 
 ```bash
 systemctl status saferemote-backup
@@ -190,7 +193,8 @@ the application's; deployment-specific values are noted.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `ADMIN_PASSWORD` | *(required)* | Login password, 12–72 bytes. LXC installer generates one if unset; Docker refuses to start without it. |
+| `ADMIN_PASSWORD` | *(required)* | Bootstrap login password, 12–72 bytes, until changed on the admin page (the changed password, stored hashed in the state DB, then takes precedence and this may be removed). LXC installer generates one if unset; Docker refuses to start with neither this nor a stored password. |
+| `RESET_ADMIN_PASSWORD` | off | One-shot recovery: set to `1` and restart to clear a password changed in the UI (and all sessions/lockouts) so `ADMIN_PASSWORD` applies again; remove it afterwards. See *Changing / resetting the password*. |
 | `SECRET_KEY` | *(required)* | Session signing key, ≥16 chars. Keep stable across restarts. LXC installer generates one if unset. |
 | `HOST_IP` | request host | Host advertised in the QR code; also a certificate SAN. Compose defaults it to `127.0.0.1` — set it to your LAN address. LXC installer auto-detects the container IP. |
 | `APP_PORT` | `5000` | Public port in the QR code / browser URL. |
@@ -228,12 +232,37 @@ Changing categories means editing that dict and restarting.
   delete. Deleting also removes the dedup index entry, so the same
   content can be uploaded again afterwards.
 - **Admin page** (`/admin`): QR code encoding the upload-page URL
-  (`https://<HOST_IP>:<APP_PORT>/`) for your phone, plus the
-  certificate SHA-256 fingerprint and trust guidance for new devices.
+  (`https://<HOST_IP>:<APP_PORT>/`) for your phone, the certificate
+  SHA-256 fingerprint and trust guidance for new devices, and the
+  change-password form.
 - **Login/logout**: sessions expire after 30 minutes of inactivity;
   logout invalidates the session on the server immediately. Five
   failed logins from one IP lock login for 15 minutes — the lockout
   page will tell you to frig off.
+
+### Changing / resetting the password
+
+`ADMIN_PASSWORD` is the **bootstrap** password. To change it, log in
+and use Admin page → *Change password* (current password required;
+new password 12–72 bytes). The new password is stored as a bcrypt
+hash in the state database (`STATE_DB`, on the `/data` volume in
+Docker/LXC) and takes precedence over `ADMIN_PASSWORD` immediately,
+in every worker, with no restart. Other sessions are signed out;
+yours stays. Wrong-current-password attempts count toward the same
+per-IP lockout as failed logins. After a change, `ADMIN_PASSWORD`
+may be removed from the environment (the app then starts on the
+stored hash alone, but still requires `SECRET_KEY`), and on LXC
+installs `/root/INITIAL_ADMIN_PASSWORD` is stale — delete it.
+
+**Forgot the changed password?** Set `RESET_ADMIN_PASSWORD=1` in the
+environment (`.env` for Docker, `/etc/saferemote-backup/env` for
+LXC), make sure `ADMIN_PASSWORD` is set to a valid password, and
+restart. Startup clears the stored hash, all sessions, and all
+lockouts, so you can log in with `ADMIN_PASSWORD` and change it
+again. Remove `RESET_ADMIN_PASSWORD` afterwards — while it is set,
+every restart resets the password. The reset refuses to run if
+`ADMIN_PASSWORD` is missing/weak, so it can never leave the app
+without a password.
 
 ## Security model
 
@@ -276,7 +305,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests/e2e -m e2e -q  # real gunicorn + HTTPS
 ```
 
-434 tests in a pyramid (294 unit / 129 component / 11 e2e), 99%
+484 tests in a pyramid (321 unit / 152 component / 11 e2e), 99%
 branch coverage (unit+component). Details, including the
 `OLD_DEFAULT_PASSWORD` regression tests and coverage commands, are
 in [tests/README.md](tests/README.md). Architecture notes live in
@@ -294,7 +323,7 @@ app/
 ├── routes.py           # HTTP routes (login, upload, files, admin)
 ├── uploads.py          # atomic store, dedup finalize, chunked assembly
 ├── files.py            # browse/download/delete path handling
-├── state.py            # SQLite store (sessions, lockouts, index, chunks)
+├── state.py            # SQLite store (sessions, lockouts, index, chunks, password)
 ├── utils.py            # routing, hashing, upload log + rotation
 ├── starting_script.sh  # cert generation + gunicorn (single config source)
 ├── templates/          # Jinja templates

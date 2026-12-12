@@ -322,9 +322,10 @@ echo "  URL:            https://${HOST_IP_VALUE}:${APP_PORT_VALUE}/"
 if [[ -n "$GENERATED_PASSWORD" ]]; then
     echo "  Admin password: ${GENERATED_PASSWORD}"
     echo "                  (also saved in ${INITIAL_PASSWORD_FILE})"
-    echo "  Change it:      edit ADMIN_PASSWORD in ${ENV_FILE}, then"
-    echo "                  systemctl restart ${UNIT_NAME}"
-    echo "                  and delete ${INITIAL_PASSWORD_FILE}"
+    echo "  Change it:      log in, Admin page -> Change password,"
+    echo "                  then delete ${INITIAL_PASSWORD_FILE}"
+    echo "                  (the changed password is stored in the"
+    echo "                  state DB and overrides ADMIN_PASSWORD)"
 else
     echo "  Admin password: (unchanged, from ${ENV_FILE})"
 fi

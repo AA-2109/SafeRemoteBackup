@@ -21,10 +21,19 @@ beyond basic size/count/quota limits.
 
 ## Authentication and sessions
 
-- One admin password, supplied via `ADMIN_PASSWORD`, hashed with
-  bcrypt at startup; the plaintext is not stored. Startup refuses
-  passwords under 12 characters or over 72 bytes (bcrypt's limit —
-  longer input at login is rejected, never silently truncated).
+- One admin password. `ADMIN_PASSWORD` supplies the bootstrap
+  password; changing it on the admin page stores a bcrypt hash in
+  the state DB which then takes precedence (the plaintext is never
+  stored). Startup refuses to run with neither a valid
+  `ADMIN_PASSWORD` nor a stored hash, and refuses passwords under
+  12 characters or over 72 bytes (bcrypt's limit — longer input at
+  login is rejected, never silently truncated). A password change
+  requires the current password, signs out all other sessions, and
+  wrong-current attempts count toward the login lockout. Recovery
+  from a forgotten changed password is the operator-only
+  `RESET_ADMIN_PASSWORD=1` startup flag (clears the stored hash,
+  sessions, and lockouts; refuses to run without a valid
+  `ADMIN_PASSWORD`; remove it after use — see README).
 - **Brute-force lockout is server-side and per-IP**: 5 failed
   attempts lock login for 15 minutes, including for the correct
   password. Dropping cookies does not reset it; restarting the
@@ -72,17 +81,25 @@ beyond basic size/count/quota limits.
 ## Secret handling
 
 - `ADMIN_PASSWORD` and `SECRET_KEY` come from the environment only;
-  the app refuses to start without them. There is no default
-  password anywhere in the code or image.
+  the app refuses to start without `SECRET_KEY`, and without either
+  `ADMIN_PASSWORD` or a password previously changed in the UI
+  (bcrypt hash in the state DB). There is no default password
+  anywhere in the code or image.
 - Docker: secrets live in your `.env` (keep it out of git — it is
   gitignored). LXC: `/etc/saferemote-backup/env`, mode 600,
   root-owned; the installer-generated initial password is also in
-  `/root/INITIAL_ADMIN_PASSWORD` (600) until you delete it.
+  `/root/INITIAL_ADMIN_PASSWORD` (600) until you delete it. After
+  changing the password in the UI that file (and `ADMIN_PASSWORD`
+  itself) is stale — delete the file; the state DB hash is the
+  credential now, so protect `state.sqlite3` like a password file.
 - Secrets are never logged. The upload audit log records timestamps,
   paths, and content hashes — treat it as sensitive metadata anyway.
-- Rotating `SECRET_KEY` invalidates all sessions. Changing
-  `ADMIN_PASSWORD` takes effect on restart and does not invalidate
-  existing sessions — restart plus logout if you suspect compromise.
+  Password changes and resets are logged (timestamp/IP only).
+- Rotating `SECRET_KEY` invalidates all sessions. Changing the
+  password in the UI takes effect immediately and invalidates all
+  other sessions; editing `ADMIN_PASSWORD` only matters while no
+  UI-changed password is stored (or after a
+  `RESET_ADMIN_PASSWORD=1` reset).
 
 ## What is NOT protected
 
@@ -122,8 +139,8 @@ beyond basic size/count/quota limits.
    normal backup tooling; test a restore.
 6. Keep the host/container updated; re-run `lxc/install.sh` or
    rebuild the Docker image to update the app.
-7. Delete `/root/INITIAL_ADMIN_PASSWORD` (LXC) after changing the
-   initial password.
+7. Change the initial password on the admin page and delete
+   `/root/INITIAL_ADMIN_PASSWORD` (LXC) afterwards.
 
 ## Reporting issues
 

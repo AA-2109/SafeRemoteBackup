@@ -2,8 +2,9 @@
 
 One small database holds everything that used to live in process
 memory -- login sessions, brute-force failures/lockouts -- plus the
-SHA-256 file index used for deduplication and quota accounting, and
-in-progress chunked uploads.  Persisting it means restarts no longer
+SHA-256 file index used for deduplication and quota accounting,
+in-progress chunked uploads, and the bcrypt hash of a password
+changed in the UI (which overrides the ADMIN_PASSWORD bootstrap).  Persisting it means restarts no longer
 log everyone out or reset lockouts, and gunicorn can run more than
 one worker.  Stdlib sqlite3 only; WAL mode for concurrent workers.
 """
@@ -72,6 +73,11 @@ CREATE TABLE IF NOT EXISTS chunk_parts (
     size INTEGER NOT NULL,
     PRIMARY KEY (upload_id, idx)
 );
+CREATE TABLE IF NOT EXISTS admin_password (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password_hash TEXT NOT NULL,
+    changed_at REAL NOT NULL
+);
 """
 
 
@@ -111,7 +117,8 @@ class StateStore:
         """Wipe all state (test isolation; not used by the app)."""
         with self._connect() as conn:
             for table in ("sessions", "login_failures", "lockouts",
-                          "files", "chunk_parts", "chunk_uploads"):
+                          "files", "chunk_parts", "chunk_uploads",
+                          "admin_password"):
                 conn.execute(f"DELETE FROM {table}")
 
     # --- sessions -----------------------------------------------------
@@ -153,6 +160,43 @@ class StateStore:
                 "SELECT last_seen FROM sessions WHERE sid = ?",
                 (sid,)).fetchone()
             return None if row is None else row["last_seen"]
+
+    def delete_other_sessions(self, keep_sid):
+        """Invalidate every session except keep_sid (password change).
+
+        keep_sid=None invalidates all sessions.
+        """
+        with self._connect() as conn:
+            if keep_sid:
+                cursor = conn.execute(
+                    "DELETE FROM sessions WHERE sid != ?", (keep_sid,))
+            else:
+                cursor = conn.execute("DELETE FROM sessions")
+            return cursor.rowcount
+
+    # --- admin password ---------------------------------------------------
+    # A password changed in the UI is stored here as a bcrypt hash and
+    # takes precedence over the ADMIN_PASSWORD bootstrap password.
+    # Deleting the row (RESET_ADMIN_PASSWORD=1 at startup) restores
+    # the environment password.
+    def get_admin_password_hash(self):
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT password_hash FROM admin_password WHERE id = 1"
+            ).fetchone()
+            return None if row is None else row["password_hash"]
+
+    def set_admin_password_hash(self, password_hash, now):
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO admin_password"
+                "(id, password_hash, changed_at) VALUES (1, ?, ?)",
+                (password_hash, now))
+
+    def clear_admin_password_hash(self):
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM admin_password")
+            return cursor.rowcount > 0
 
     # --- login failures / lockouts ------------------------------------
     def locked_until(self, ip, now):
@@ -198,6 +242,12 @@ class StateStore:
         with self._connect() as conn:
             conn.execute("DELETE FROM login_failures WHERE ip = ?", (ip,))
             conn.execute("DELETE FROM lockouts WHERE ip = ?", (ip,))
+
+    def clear_all_login_state(self):
+        """Drop every failure/lockout (password reset recovery)."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM login_failures")
+            conn.execute("DELETE FROM lockouts")
 
     def failure_count(self, ip, now, window):
         with self._connect() as conn:

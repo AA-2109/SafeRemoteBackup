@@ -24,7 +24,21 @@ from state import StateStore
 def create_app(overrides=None):
     """Build a fully wired Flask app from env config + overrides."""
     config = settings.AppConfig.from_env(overrides)
-    auth.validate_secrets(config.admin_password, config.secret_key)
+
+    # The state DB decides which password rules apply: a password
+    # changed in the UI (bcrypt hash in the DB) takes precedence
+    # over the ADMIN_PASSWORD bootstrap password, which may then be
+    # absent/weak.  RESET_ADMIN_PASSWORD is the one-shot recovery
+    # path back to the bootstrap password; it only clears the stored
+    # hash after the bootstrap password has been validated, so a
+    # reset can never leave the app with no password at all.
+    store = StateStore(config.state_db)
+    store.initialize()
+    stored_hash = store.get_admin_password_hash()
+    auth.validate_secrets(
+        config.admin_password, config.secret_key,
+        has_stored_password=bool(stored_hash)
+        and not config.reset_admin_password)
 
     flask_app = Flask(__name__)
     flask_app.secret_key = config.secret_key
@@ -43,13 +57,31 @@ def create_app(overrides=None):
     )
 
     bcrypt = Bcrypt(flask_app)
-    admin_password_hash = bcrypt.generate_password_hash(
-        config.admin_password).decode("utf-8")
+    if config.reset_admin_password:
+        if stored_hash:
+            store.clear_admin_password_hash()
+            store.delete_other_sessions(None)
+            store.clear_all_login_state()
+            flask_app.logger.warning(
+                "RESET_ADMIN_PASSWORD is set: the password changed "
+                "in the UI was cleared and all sessions invalidated; "
+                "ADMIN_PASSWORD applies again. Remove "
+                "RESET_ADMIN_PASSWORD from the environment.")
+        else:
+            flask_app.logger.warning(
+                "RESET_ADMIN_PASSWORD is set but no UI-changed "
+                "password is stored; nothing to reset. Remove "
+                "RESET_ADMIN_PASSWORD from the environment.")
+    # Bootstrap hash, only when the environment password is usable;
+    # with a stored hash it may legitimately be absent/weak (None
+    # then simply never matches -- the stored hash is checked first).
+    bootstrap_password_hash = None
+    if auth.password_problem(config.admin_password) is None:
+        bootstrap_password_hash = bcrypt.generate_password_hash(
+            config.admin_password).decode("utf-8")
 
     utils.create_folders(config.folders.keys(), config.upload_dir)
     os.makedirs(config.chunk_dir, exist_ok=True)
-    store = StateStore(config.state_db)
-    store.initialize()
     # Index any pre-existing tree (first start after upgrade) and
     # sweep abandoned chunk assemblies.
     files_module.sync_index(config.upload_dir, config.folders, store)
@@ -70,7 +102,7 @@ def create_app(overrides=None):
                 f"file (raise MAX_UPLOAD_MB if you need more).", 413)
 
     routes.register_routes(
-        flask_app, config, store, bcrypt, admin_password_hash)
+        flask_app, config, store, bcrypt, bootstrap_password_hash)
     return flask_app
 
 

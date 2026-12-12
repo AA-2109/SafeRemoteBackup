@@ -13,18 +13,41 @@ from flask import abort, jsonify, redirect, request, session, url_for
 SESSION_TIMEOUT_SECONDS = 30 * 60
 MAX_LOGIN_ATTEMPTS = 5
 LOCKOUT_SECONDS = 15 * 60
+MIN_PASSWORD_CHARS = 12
+MAX_PASSWORD_BYTES = 72  # bcrypt limit
 
 
-def validate_secrets(admin_password, secret_key):
-    """Fail closed on missing/weak secrets (C4, L4, M6)."""
-    if not admin_password or len(admin_password) < 12:
-        raise RuntimeError(
-            "ADMIN_PASSWORD environment variable must be set to a "
-            "password of at least 12 characters (see README). "
-            "There is no default.")
-    if len(admin_password.encode("utf-8")) > 72:
-        raise RuntimeError(
-            "ADMIN_PASSWORD must be at most 72 bytes (bcrypt limit).")
+def password_problem(password):
+    """None if password is acceptable, else why not (a fragment).
+
+    Single source of the length rules for the ADMIN_PASSWORD
+    bootstrap password and for passwords set in the UI.
+    """
+    if not password or len(password) < MIN_PASSWORD_CHARS:
+        return f"must be at least {MIN_PASSWORD_CHARS} characters"
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        return (f"must be at most {MAX_PASSWORD_BYTES} bytes "
+                f"(bcrypt limit)")
+    return None
+
+
+def validate_secrets(admin_password, secret_key,
+                     has_stored_password=False):
+    """Fail closed on missing/weak secrets (C4, L4, M6).
+
+    ADMIN_PASSWORD is the bootstrap password: once a password has
+    been changed in the UI its bcrypt hash lives in the state DB and
+    takes precedence, so the environment password may then be absent
+    or weak.  The app never starts with neither.  SECRET_KEY is
+    always required.
+    """
+    if not has_stored_password:
+        problem = password_problem(admin_password)
+        if problem:
+            raise RuntimeError(
+                "ADMIN_PASSWORD environment variable must be set to "
+                f"a password that {problem} (see README). "
+                "There is no default.")
     if len(secret_key) < 16:
         raise RuntimeError(
             "SECRET_KEY environment variable must be set to at least "
@@ -135,6 +158,41 @@ def password_candidate(password):
     if 0 < len(password.encode("utf-8")) <= 72:
         return password
     return "invalid-password-placeholder"
+
+
+def verify_password(bcrypt, password_hash, password):
+    """True if password matches the bcrypt hash.
+
+    A missing hash (no stored password and no valid bootstrap) and a
+    corrupt stored hash both fail closed instead of raising; the
+    recovery path is RESET_ADMIN_PASSWORD (see README).
+    """
+    if not password_hash:
+        return False
+    candidate = password_candidate(password)
+    if candidate != password:
+        return False
+    try:
+        return bool(bcrypt.check_password_hash(password_hash, candidate))
+    except (ValueError, TypeError):
+        return False
+
+
+def new_password_problem(current, new, confirm):
+    """None if a UI password change may proceed, else the reason.
+
+    The caller verifies the current password first (wrong-current
+    attempts count toward the lockout); this only judges the new
+    password itself.
+    """
+    problem = password_problem(new)
+    if problem:
+        return f"New password {problem}."
+    if new != confirm:
+        return "New password and confirmation do not match."
+    if new == current:
+        return "New password must differ from the current password."
+    return None
 
 
 def start_session(store, now=None):

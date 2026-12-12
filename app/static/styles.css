@@ -18,6 +18,7 @@ a { color:var(--green); }
 .error { color:var(--danger); font-weight:700; }
 .flash { border-radius:8px; padding:10px 12px; background:#e8f5e9; }
 .flash.duplicate { background:#fff8e1; }
+.flash.error { background:#ffebee; color:var(--danger); }
 label { display:block; margin: 12px 0 6px; color:#455a64; }
 input[type="password"] { width:100%; padding:11px; border:1px solid var(--line); border-radius:8px; font-size:16px; margin-bottom:14px; }
 button, .custom-file-upload { display:inline-block; background:var(--green); color:#fff; border:1px solid var(--green); border-radius:8px; padding:10px 18px; font-size:16px; cursor:pointer; text-align:center; }

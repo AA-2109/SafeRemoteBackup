@@ -44,8 +44,18 @@ def _human_size(size):
         value /= 1024
 
 
-def register_routes(app, config, store, bcrypt, admin_password_hash):
+def register_routes(app, config, store, bcrypt,
+                    bootstrap_password_hash):
     login_required = auth.login_required(store)
+
+    def effective_password_hash():
+        """Stored (UI-changed) hash wins over the env bootstrap.
+
+        Looked up per request so a password change takes effect
+        immediately in every gunicorn worker, no restart needed.
+        """
+        return store.get_admin_password_hash() \
+            or bootstrap_password_hash
 
     @app.route("/")
     @login_required
@@ -67,9 +77,8 @@ def register_routes(app, config, store, bcrypt, admin_password_hash):
                     "frig-off.html",
                     error="Too many wrong passwords, frig off"), 429
             password = request.form.get("password", "")
-            candidate = auth.password_candidate(password)
-            if candidate == password and bcrypt.check_password_hash(
-                    admin_password_hash, candidate):
+            if auth.verify_password(
+                    bcrypt, effective_password_hash(), password):
                 store.clear_login_state(ip)
                 auth.start_session(store, now)
                 return redirect(url_for("index"))
@@ -108,7 +117,55 @@ def register_routes(app, config, store, bcrypt, admin_password_hash):
             buffer.getvalue()).decode("ascii")
         return render_template(
             "admin.html", url=url, qr_code=qr_data_uri,
-            fingerprint=auth.cert_fingerprint(config.tls_cert))
+            fingerprint=auth.cert_fingerprint(config.tls_cert),
+            password_changed=store.get_admin_password_hash()
+            is not None)
+
+    @app.route("/admin/change-password", methods=["POST"])
+    @login_required
+    def change_password():
+        ip = request.remote_addr or "unknown"
+        now = time.time()
+        if store.locked_until(ip, now) > now:
+            return render_template(
+                "frig-off.html",
+                error="Too many wrong passwords, frig off"), 429
+        current = request.form.get("current_password", "")
+        new = request.form.get("new_password", "")
+        confirm = request.form.get("confirm_password", "")
+        # Wrong-current attempts count toward the same per-IP
+        # lockout as failed logins: a stolen session must not become
+        # an unlimited password-guessing oracle.
+        if not auth.verify_password(
+                bcrypt, effective_password_hash(), current):
+            current_app.logger.warning(
+                "Password change with wrong current password "
+                "from %s", ip)
+            if store.record_failure(
+                    ip, now, auth.MAX_LOGIN_ATTEMPTS,
+                    auth.LOCKOUT_SECONDS, auth.LOCKOUT_SECONDS):
+                return render_template(
+                    "frig-off.html",
+                    error="Too many wrong passwords, frig off"), 429
+            flash("Current password is incorrect.", "error")
+            return redirect(url_for("get_admin_page"))
+        problem = auth.new_password_problem(current, new, confirm)
+        if problem:
+            flash(problem, "error")
+            return redirect(url_for("get_admin_page"))
+        store.set_admin_password_hash(
+            bcrypt.generate_password_hash(new).decode("utf-8"), now)
+        store.delete_other_sessions(session.get("sid"))
+        store.clear_login_state(ip)
+        current_app.logger.info(
+            "Admin password changed from %s; other sessions "
+            "invalidated.", ip)
+        flash("Password changed. Other sessions have been signed "
+              "out. The ADMIN_PASSWORD environment variable no "
+              "longer applies; on LXC installs delete "
+              "/root/INITIAL_ADMIN_PASSWORD if it still exists.",
+              "success")
+        return redirect(url_for("get_admin_page"))
 
     # --- browse / download / delete ------------------------------------
     @app.route("/files")

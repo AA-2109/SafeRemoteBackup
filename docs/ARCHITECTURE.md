@@ -29,8 +29,8 @@ state.py ── SQLite (WAL): sessions, login_failures, lockouts,
 |---|---|
 | `app/app.py` | `create_app()` factory: config validation, folder/DB/index setup, chunk sweep, route registration. Module-level lazy WSGI proxy so `gunicorn app:app` works without import-time side effects. `main()` execs `starting_script.sh`. |
 | `app/settings.py` | Environment configuration (`AppConfig.from_env`), folder routing table (`folders_dict`). Importing it only reads config. |
-| `app/auth.py` | Secret validation, server-side session checks, `login_required`, CSRF token injection/checking, security headers, QR public-URL building, cert fingerprint. |
-| `app/routes.py` | HTTP surface: `/`, `/login`, `/logout`, `/admin`, `/files`, `/files/download/<path>`, `/files/delete`, `/upload`, `/upload/chunked/{init,<id>/chunk/<n>,<id>/complete,<id>/abort}`. |
+| `app/auth.py` | Secret/password validation and verification, server-side session checks, `login_required`, CSRF token injection/checking, security headers, QR public-URL building, cert fingerprint. |
+| `app/routes.py` | HTTP surface: `/`, `/login`, `/logout`, `/admin`, `/admin/change-password`, `/files`, `/files/download/<path>`, `/files/delete`, `/upload`, `/upload/chunked/{init,<id>/chunk/<n>,<id>/complete,<id>/abort}`. |
 | `app/uploads.py` | Storage engine: temp-file write + fsync, atomic no-overwrite name claim, SHA-256 dedup finalize path, quota check, chunked-upload lifecycle, index sync with the tree. |
 | `app/files.py` | Browse listing, strict download/delete path resolution inside the upload tree. |
 | `app/state.py` | SQLite wrapper; one fresh connection per operation, WAL mode, safe across workers/threads without lock management. |
@@ -46,7 +46,10 @@ stylesheet and vanilla JS (`upload.js` chunked uploader, `app.js`).
 first (locked → 429 lockout page, even for the correct password).
 The candidate password is length-checked (bcrypt's 72-byte limit —
 longer input is rejected, never truncated) and verified against the
-bcrypt hash computed at startup from `ADMIN_PASSWORD`. Failure is
+effective bcrypt hash: the `admin_password` row if the password was
+changed in the UI, else the hash computed at startup from the
+`ADMIN_PASSWORD` bootstrap password. The lookup is per request, so a
+change takes effect in every worker without a restart. Failure is
 recorded in `login_failures`; 5 failures within the window set
 `lockouts.locked_until = now + 15 min`. Success clears the IP's
 failure state, rotates the session, and creates a server-side session
@@ -55,6 +58,18 @@ touches `last_seen`; 30 minutes of inactivity expires the session.
 Logout deletes the session row, so a captured cookie dies with it.
 All state is in SQLite, so lockouts and sessions survive restarts
 and are shared between workers.
+
+**Password change / reset.** `POST /admin/change-password` (login +
+CSRF) verifies the current password against the effective hash —
+wrong-current attempts record login failures and share the lockout —
+validates the new password (12–72 bytes, confirmation, differs from
+current), stores its bcrypt hash in `admin_password`, deletes every
+other session, and logs the event. Startup (`create_app`) reads the
+stored hash before validating secrets: with a stored hash,
+`ADMIN_PASSWORD` may be absent/weak; with neither, startup refuses.
+`RESET_ADMIN_PASSWORD=1` is the recovery path: after validating the
+bootstrap password it clears the stored hash, all sessions, and all
+lockouts, so the environment password applies again.
 
 **Simple upload.** `POST /upload` (multipart, CSRF, login required,
 ≤ `MAX_UPLOAD_FILES` files, request capped by
@@ -111,6 +126,7 @@ One SQLite database (`STATE_DB`, WAL journal mode):
 | `lockouts` | per-IP `locked_until` |
 | `files` | dedup index: `hash` (PK), `rel_path` (unique), `size`, `uploaded_at` |
 | `chunk_uploads` / `chunk_parts` | in-progress chunked uploads and received parts |
+| `admin_password` | single row: bcrypt hash of the UI-changed password (overrides `ADMIN_PASSWORD`) |
 
 A fresh connection per operation keeps the store safe to share
 between gunicorn workers and threads; WAL allows concurrent readers
@@ -144,6 +160,8 @@ backup over HTTP is the authenticated download route. Backing up
 - **Process**: non-root `appuser` (uid 10001); Docker adds read-only
   rootfs, `cap_drop: ALL`, `no-new-privileges`; LXC unit adds
   `ProtectSystem=strict` with writes only under `/data`.
-- **Secrets**: environment only, validated at startup (password
-  12–72 bytes, secret ≥16 chars), never committed, never logged.
-  See [SECURITY.md](SECURITY.md) for the threat model.
+- **Secrets**: `SECRET_KEY` from the environment, always validated
+  at startup (≥16 chars); the password is the `ADMIN_PASSWORD`
+  bootstrap (12–72 bytes) until changed in the UI, after which only
+  its bcrypt hash in the state DB matters. Never committed, never
+  logged. See [SECURITY.md](SECURITY.md) for the threat model.

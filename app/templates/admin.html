@@ -17,5 +17,35 @@
        printed in the server logs at startup.</p>
     {% endif %}
     <p class="hint"><a href="{{ url_for('list_files_page') }}">Browse backed-up files</a></p>
+    <h2>Change password</h2>
+    {% if password_changed %}
+    <p class="hint">The password was changed here and is stored in
+       the state database. The <code>ADMIN_PASSWORD</code>
+       environment variable no longer applies; on LXC installs delete
+       <code>/root/INITIAL_ADMIN_PASSWORD</code> if it still
+       exists.</p>
+    {% else %}
+    <p class="hint">The <code>ADMIN_PASSWORD</code> environment
+       variable is currently in effect. Changing the password here
+       stores it in the state database and overrides the environment
+       variable; on LXC installs delete
+       <code>/root/INITIAL_ADMIN_PASSWORD</code> afterwards.</p>
+    {% endif %}
+    <form action="{{ url_for('change_password') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="current_password">Current password:</label>
+        <input type="password" id="current_password"
+               name="current_password" required
+               autocomplete="current-password">
+        <label for="new_password">New password
+            (at least 12 characters):</label>
+        <input type="password" id="new_password" name="new_password"
+               required minlength="12" autocomplete="new-password">
+        <label for="confirm_password">Confirm new password:</label>
+        <input type="password" id="confirm_password"
+               name="confirm_password" required
+               autocomplete="new-password">
+        <button type="submit">Change password</button>
+    </form>
 </section>
 {% endblock %}

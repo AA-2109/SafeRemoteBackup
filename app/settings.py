@@ -54,9 +54,18 @@ def get_state_db_path(upload_dir=None):
 
 
 # Admin password and session secret: environment only, no defaults.
-# create_app() refuses to start if these are unset or too weak.
+# ADMIN_PASSWORD is the bootstrap password; a password changed in the
+# UI is stored as a bcrypt hash in the state DB and takes precedence.
+# create_app() refuses to start with neither a valid ADMIN_PASSWORD
+# nor a stored hash, and always requires SECRET_KEY.
 strong_password = os.getenv("ADMIN_PASSWORD")
 strong_secret = os.getenv("SECRET_KEY", "").encode("utf-8")
+
+
+def env_flag(name):
+    """Boolean environment variable: 1/true/yes/on (any case)."""
+    return os.getenv(name, "").strip().lower() in ("1", "true", "yes",
+                                                    "on")
 
 # Host/port: HOST_IP + APP_PORT are what the QR code advertises (the
 # address a phone should use); CONTAINER_PORT is what the server binds.
@@ -110,6 +119,9 @@ class AppConfig:
     log_backups: int
     tls_cert: str
     tls_key: str
+    # One-shot recovery: clear a UI-changed password at startup so
+    # the ADMIN_PASSWORD bootstrap password applies again.
+    reset_admin_password: bool = False
     folders: dict = field(default_factory=lambda: folders_dict)
 
     @classmethod
@@ -158,6 +170,7 @@ class AppConfig:
             "log_backups": int(os.getenv("LOG_BACKUPS", str(LOG_BACKUPS))),
             "tls_cert": os.getenv("TLS_CERT", TLS_CERT),
             "tls_key": os.getenv("TLS_KEY", TLS_KEY),
+            "reset_admin_password": env_flag("RESET_ADMIN_PASSWORD"),
             "folders": folders_dict,
         }
         if overrides:
