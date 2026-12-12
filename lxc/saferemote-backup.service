@@ -1,0 +1,30 @@
+[Unit]
+Description=SafeRemoteBackup file-upload backup server
+After=network.target
+
+[Service]
+Type=simple
+User=appuser
+Group=appuser
+WorkingDirectory=/opt/saferemote-backup/app
+# Secrets and settings; created by lxc/install.sh (mode 600, root-owned;
+# systemd reads it before dropping privileges to appuser).
+EnvironmentFile=/etc/saferemote-backup/env
+# starting_script.sh execs gunicorn; it must come from the venv.
+Environment=PATH=/opt/saferemote-backup/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Single source of gunicorn flags: app/starting_script.sh (also used
+# by Docker). It generates the TLS cert in /data/certs if missing.
+ExecStart=/bin/bash /opt/saferemote-backup/app/starting_script.sh
+Restart=on-failure
+RestartSec=3
+
+# Hardening: the app only needs to write under /data.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/data
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

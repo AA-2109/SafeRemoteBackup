@@ -74,6 +74,71 @@ certificate is never overwritten.
 > in the mounted folder (and were web-accessible). Move your existing
 > category folders into `$UPLOAD_DIR/uploads/` to keep them.
 
+## Installation (existing LXC container, Debian/Ubuntu + systemd)
+
+Already have a Debian/Ubuntu LXC container (e.g. on Proxmox)? Install
+into it directly — no Docker, no image building. Run as root **inside
+the container**:
+
+```bash
+apt-get update && apt-get install -y git
+git clone https://github.com/AA-2109/saferemoteBackup.git
+cd saferemoteBackup
+./lxc/install.sh
+```
+
+The installer is idempotent and does the following:
+
+- installs `python3`, `python3-venv`, `openssl`, `curl` via apt
+- creates the unprivileged `appuser` (uid/gid 10001, same as Docker)
+- clones/updates the app in `/opt/saferemote-backup` with a venv
+  using the pinned `requirements.txt`
+- creates the data layout in `/data` (same as the Docker volume:
+  `uploads/`, `certs/`, `chunk-uploads/`, `state.sqlite3`,
+  `upload_log.log`), owned by `appuser`; existing data is never deleted
+- writes `/etc/saferemote-backup/env` (mode 600): generates
+  `SECRET_KEY`, and if no `ADMIN_PASSWORD` is set, generates a strong
+  random one, prints it once, and saves it in
+  `/root/INITIAL_ADMIN_PASSWORD` (mode 600). `HOST_IP` defaults to the
+  container's first IP address. Existing values are preserved on re-runs.
+- installs and starts the `saferemote-backup` systemd service
+  (hardened: non-root, `ProtectSystem=strict`, writes only to `/data`),
+  waits until `https://127.0.0.1:5000/login` answers, and prints the
+  URL, the initial password, and the certificate SHA-256 fingerprint.
+
+Then open `https://<container-IP>:5000/`, verify the fingerprint when
+accepting the self-signed certificate, and log in. **Change the
+initial password:** edit `ADMIN_PASSWORD` in
+`/etc/saferemote-backup/env`, run
+`systemctl restart saferemote-backup`, and delete
+`/root/INITIAL_ADMIN_PASSWORD`.
+
+Useful commands:
+
+```bash
+systemctl status saferemote-backup
+journalctl -u saferemote-backup -f
+./lxc/install.sh        # update: re-run any time (keeps data + config)
+./lxc/uninstall.sh      # remove app/service, keep /data and config
+./lxc/uninstall.sh --purge   # also delete /data and config (backups!)
+```
+
+Installing from a local copy instead of GitHub (e.g. an unpushed
+checkout): `./lxc/install.sh --from-local /path/to/repo`.
+
+**Proxmox notes.** An unprivileged container is fine. If you
+bind-mount a host directory at `/data` (e.g.
+`pct set <vmid> -mp0 /mnt/share/backups,mp=/data`), remember the uid
+mapping: files owned by uid 10001 inside the container appear as uid
+1010001 on the host (default mapping offset 100000). If the service
+cannot write to `/data`, fix ownership on the host:
+`chown -R 1010001:1010001 /mnt/share/backups` — or, inside the
+container, `chown -R appuser:appuser /data`. Give the container a
+static IP or DHCP reservation so `HOST_IP` (used in the QR code and
+the certificate SAN) stays valid; if the IP changes, update `HOST_IP`
+in the env file, delete `/data/certs/cert.pem` and `key.pem` to
+regenerate the certificate, and restart the service.
+
 ## Configuration
 
 All configuration is via environment variables:
